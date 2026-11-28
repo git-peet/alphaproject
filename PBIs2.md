@@ -1,0 +1,244 @@
+# AlphaProject — PBIs2 (second delivery phase)
+
+**Status:** candidate backlog, not implementation authorization. Each PBI needs explicit approval before `/plan` or `/implement`.
+
+**Baseline:** `AlphaProject` commit `a91ea97`, with the published V5 payload `d07ff5d`.
+
+## Current application state
+
+Already implemented in AlphaProject:
+
+- isolated test database runner;
+- item priority;
+- conversation CRUD with owner scoping;
+- synchronous triage behind a fake client;
+- conversations list/detail UI;
+- content-free triage usage accounting;
+- conversation search and pagination;
+- single-conversation JSON export;
+- structured triage feedback.
+
+Deliberately not implemented:
+
+- live provider integration;
+- asynchronous background triage;
+- general RAG/vector search;
+- external tool/MCP integration;
+- advanced workflow orchestration.
+
+## Rules for every PBI
+
+- Backend tests use `bash backend/scripts/test-isolated.sh`; never run `backend/scripts/test.sh` against the application database.
+- Browser/e2e validation uses disposable ports and a disposable database, never the running lab stack or application database.
+- No network, dependency install, service startup, database outside the disposable test path, live provider, or protected-content access.
+- Schema-changing PBIs must migrate the running lab database after isolated validation and before browser validation.
+- Keep transcript text, prompts, model output, credentials, and secrets out of logs, metrics, knowledge, and error bodies.
+- Generated client diffs must be reviewed; trim generated trailing whitespace before commit if needed.
+- Use clear learning outcomes and a short learning review at the end of each PBI.
+
+## Index
+
+| ID | Title | Depends on | Primary value |
+|---|---|---|---|
+| P2-1 | Conversation archive / restore | — | Safer lifecycle and default-list hygiene |
+| P2-2 | Conversation tags and tag filters | — | Better organization and owner-scoped filtering |
+| P2-3 | Import a conversation from JSON | PBI 8 | Data portability inverse |
+| P2-4 | Triage result version history | PBI 3 | Recoverability and append-only history |
+| P2-5 | Triage feedback analytics | PBI 9 | Aggregate product signal, content-free |
+| P2-6 | Content-free consequential-action audit log | — | Traceability without transcript exposure |
+| P2-7 | Full account data export | P2-2, PBI 8 | Account-level portability |
+
+Recommended order: **P2-1 → P2-2 → P2-3 → P2-4 → P2-5 → P2-6 → P2-7**.
+
+---
+
+## P2-1 — Conversation archive / restore
+
+### Learning outcomes
+
+- Soft-delete lifecycle versus permanent deletion.
+- Default list filtering and explicit archived-state retrieval.
+- Owner-only state transitions.
+
+### User story
+
+As a signed-in user, I want to archive conversations I no longer need in active work, and restore them later, without permanently deleting them.
+
+### Acceptance criteria
+
+- Add an owner-controlled archived state to `Conversation`.
+- Default list/search/get behaviour excludes archived conversations unless explicitly requested.
+- Owner can archive and restore only their own conversations; cross-user operations follow existing 403/404 policy.
+- Archived conversations are excluded from triage actions until restored.
+- Add backend tests for archive/restore, default filtering, explicit archived listing, and cross-user isolation.
+- Add UI controls for archive/restore and an archived filter.
+- No transcript content in logs or error bodies.
+
+### Out of scope
+
+Permanent deletion changes, scheduled purge, bulk operations.
+
+---
+
+## P2-2 — Conversation tags and tag filters
+
+### Learning outcomes
+
+- SQLModel many-to-many relationships or a normalized tag association.
+- Owner-scoped tag normalization.
+- Multi-value query filtering.
+
+### User story
+
+As a signed-in user, I want to label conversations with a few simple tags and filter my list by tag.
+
+### Acceptance criteria
+
+- Owner-scoped tags with normalized lowercase names, max 32 characters, max 8 tags per conversation.
+- Tag create/list/update/delete is owner-scoped; tags are never global across users.
+- Conversation list supports filtering by one or more tags.
+- UI allows adding/removing tags and filtering by tag.
+- Backend tests cover normalization, limits, owner isolation, filtering, and orphan tag cleanup.
+- No third-party tag library.
+
+### Out of scope
+
+Free-form hierarchical taxonomies, shared workspace tags, tag merge tools.
+
+---
+
+## P2-3 — Import a conversation from JSON
+
+### Learning outcomes
+
+- Schema-versioned import validation.
+- Idempotency and stable IDs.
+- Safe file upload without transcript echo on errors.
+
+### User story
+
+As a signed-in user, I want to import a conversation exported by this application, so that I can move my data back into another account or workspace.
+
+### Acceptance criteria
+
+- Accept the versioned JSON format produced by the existing export PBI.
+- Validate all fields before persistence; reject unknown versions, malformed fields, oversized bodies, and unsupported metadata.
+- Do not accept `owner_id` or any identity field from the import document; ownership is always the authenticated caller.
+- Import is idempotent by stable conversation ID; duplicate import returns a clear result without duplicating rows.
+- Cap import size and transcript/title length using existing limits.
+- Add UI upload action with success/error states.
+- Tests cover valid import, invalid schema, oversized body, duplicate import, identity-field rejection, and owner isolation.
+- No transcript text in logs or error bodies.
+
+### Out of scope
+
+Import from other formats, bulk import, importing other users' data.
+
+---
+
+## P2-4 — Triage result version history
+
+### Learning outcomes
+
+- Append-only history with a current-state pointer.
+- Supersession without mutating prior results.
+- Privacy-preserving history of metadata only.
+
+### User story
+
+As a signed-in user, I want previous triage results kept as history when I re-run triage, so that I can compare outcomes and recover earlier interpretations.
+
+### Acceptance criteria
+
+- Re-triage creates a new immutable triage revision and marks it current.
+- Existing `ConversationPublic` continues to expose the current result.
+- Add an owner-only endpoint listing triage history with timestamps and result metadata.
+- History never stores transcript text, prompts, or model output.
+- Feedback attaches to the current triage revision; define and document what happens to old feedback after re-triage.
+- Tests cover re-triage, revision ordering, current-pointer behavior, owner isolation, and feedback rules.
+- UI shows a compact history list on the detail page.
+
+### Out of scope
+
+Diff visualization, restoring an old result as current, cross-user history.
+
+---
+
+## P2-5 — Triage feedback analytics
+
+### Learning outcomes
+
+- Aggregate queries over typed metadata.
+- Admin-only reporting without project content.
+- Distinguishing product feedback from usage accounting.
+
+### User story
+
+As an administrator, I want aggregate feedback on triage results, so that I can understand whether the feature is useful without reading conversations.
+
+### Acceptance criteria
+
+- Aggregate helpful/not-helpful counts by intent, sentiment, provider, and model where available.
+- No transcript, prompt, model output, title, or conversation ID in aggregate responses.
+- Superuser-only access; normal users receive 403 with no data.
+- Include total feedback count and unresolved/unreviewed count.
+- Add tests for aggregation correctness, authorization, and content-free output.
+- Add a small admin analytics page or section.
+
+### Out of scope
+
+Raw feedback listing, per-user analytics, trend charts over long periods.
+
+---
+
+## P2-6 — Content-free consequential-action audit log
+
+### Learning outcomes
+
+- Cross-cutting event recording without leaking content.
+- Action/outcome metadata contracts.
+- Admin-only traceability.
+
+### User story
+
+As an administrator, I want a content-free log of consequential actions, so that I can investigate operational issues without reading user content.
+
+### Acceptance criteria
+
+- Record metadata only: timestamp, actor ID, action type, target type/ID, outcome, and reason code.
+- Emit events for conversation create/update/delete/archive/restore/export/import, triage run, and feedback changes.
+- Never store transcript, title, prompt, model output, token values, or secret material in audit rows.
+- Superuser-only list endpoint with filters by action, outcome, and date.
+- Tests cover event creation, content-free fields, authorization, and no mutation of business data on audit failure.
+- Add a simple admin audit view.
+
+### Out of scope
+
+Full compliance/audit product, immutable external storage, per-event approvals.
+
+---
+
+## P2-7 — Full account data export
+
+### Learning outcomes
+
+- Multi-entity serialization with stable versioning.
+- Ownership-safe bundle construction.
+- Content size management for a broader export.
+
+### User story
+
+As a signed-in user, I want to download my account data, so that I can keep or move all of my information.
+
+### Acceptance criteria
+
+- Versioned JSON bundle containing user profile, items, conversations, tags, triage results, triage history, feedback, and usage metadata where applicable.
+- Include only data owned by the authenticated user.
+- No passwords, hashed passwords, tokens, credentials, secrets, or other users' data.
+- Bound total export size; report a clear error if the bundle exceeds the limit.
+- Add a UI download action in user settings.
+- Tests cover format, ownership isolation, excluded secret fields, limits, and validation of the generated bundle.
+
+### Out of scope
+
+Import of full account bundles, external storage, scheduled exports, deletion after export.

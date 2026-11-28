@@ -1,7 +1,10 @@
 # AlphaProject — PBI backlog
 
-This is the delivery backlog for the lab. Entries are ordered by readiness; status is current for
+This is the first-phase delivery backlog for the lab. Entries are ordered by readiness; status is current for
 this workspace, not for earlier experiment workspaces.
+
+The next phase backlog is [`PBIs2.md`](PBIs2.md). It is a separate candidate list for bounded
+feature work after the first phase.
 
 ## Index
 
