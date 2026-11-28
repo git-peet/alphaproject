@@ -78,6 +78,24 @@ As a signed-in user, I want to archive conversations I no longer need in active 
 
 Permanent deletion changes, scheduled purge, bulk operations.
 
+### Run record — 2026-11-28
+
+- **Status:** complete. Source changes are in the application working tree.
+- **Result:** archived timestamp and owner-only archive/restore implemented; default active view,
+  explicit archived view, detail gate, and triage gate follow the approved contract. Full isolated
+  backend suite **164 passed**; client regeneration, build, lint, and exact approved Playwright
+  command **27/27** passed. Two earlier exact-command reruns flaked at page load with unrelated
+  tests and passed on rerun; recorded honestly in the implementation log.
+- **Knowledge:** `isolated-runner-requires-running-postgres` staged and promoted after explicit
+  approval. Pending queue empty.
+- **Measured session:** 886 s, 118 tool calls, 5 retrieval calls (3 applicable, 2 no_match),
+  11.1M tokens, $0.1194, model `deepseek-v4.1-flash`, experiment `ALPHA-PBI2`. Gate blocks: 2
+  action-scope, 2 knowledge-shell; all recoverable.
+- **Deviations:** D1 approved starting only the db service for validation and stopping it after;
+  D8 left the lab DB unmigrated at `c9d1e7a3b528`. The running lab stack must not be used with
+  this code until an explicitly authorized `alembic upgrade head` is run.
+- **Checkpoint:** B deleted after explicit authorization; implementation log retained.
+
 ---
 
 ## P2-2 — Conversation tags and tag filters

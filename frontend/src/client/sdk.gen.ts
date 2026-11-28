@@ -2,7 +2,7 @@
 
 import { type Client, type Options as Options2, type TDataShape, urlSearchParamsBodySerializer } from './client';
 import { client } from './client.gen';
-import type { conversationsClearTriageFeedbackData, conversationsClearTriageFeedbackErrors, conversationsClearTriageFeedbackResponses, conversationsCreateConversationData, conversationsCreateConversationErrors, conversationsCreateConversationResponses, conversationsDeleteConversationData, conversationsDeleteConversationErrors, conversationsDeleteConversationResponses, conversationsExportConversationData, conversationsExportConversationErrors, conversationsExportConversationResponses, conversationsReadConversationData, conversationsReadConversationErrors, conversationsReadConversationResponses, conversationsReadConversationsData, conversationsReadConversationsErrors, conversationsReadConversationsResponses, conversationsSetTriageFeedbackData, conversationsSetTriageFeedbackErrors, conversationsSetTriageFeedbackResponses, conversationsTriageConversationData, conversationsTriageConversationErrors, conversationsTriageConversationResponses, conversationsUpdateConversationData, conversationsUpdateConversationErrors, conversationsUpdateConversationResponses, itemsCreateItemData, itemsCreateItemErrors, itemsCreateItemResponses, itemsDeleteItemData, itemsDeleteItemErrors, itemsDeleteItemResponses, itemsReadItemData, itemsReadItemErrors, itemsReadItemResponses, itemsReadItemsData, itemsReadItemsErrors, itemsReadItemsResponses, itemsUpdateItemData, itemsUpdateItemErrors, itemsUpdateItemResponses, loginLoginAccessTokenData, loginLoginAccessTokenErrors, loginLoginAccessTokenResponses, loginRecoverPasswordData, loginRecoverPasswordErrors, loginRecoverPasswordHtmlContentData, loginRecoverPasswordHtmlContentErrors, loginRecoverPasswordHtmlContentResponses, loginRecoverPasswordResponses, loginResetPasswordData, loginResetPasswordErrors, loginResetPasswordResponses, loginTestTokenData, loginTestTokenResponses, privateCreateUserData, privateCreateUserErrors, privateCreateUserResponses, triageUsageReadTriageUsageData, triageUsageReadTriageUsageResponses, usersCreateUserData, usersCreateUserErrors, usersCreateUserResponses, usersDeleteUserData, usersDeleteUserErrors, usersDeleteUserMeData, usersDeleteUserMeResponses, usersDeleteUserResponses, usersReadUserByIdData, usersReadUserByIdErrors, usersReadUserByIdResponses, usersReadUserMeData, usersReadUserMeResponses, usersReadUsersData, usersReadUsersErrors, usersReadUsersResponses, usersRegisterUserData, usersRegisterUserErrors, usersRegisterUserResponses, usersUpdatePasswordMeData, usersUpdatePasswordMeErrors, usersUpdatePasswordMeResponses, usersUpdateUserData, usersUpdateUserErrors, usersUpdateUserMeData, usersUpdateUserMeErrors, usersUpdateUserMeResponses, usersUpdateUserResponses, utilsHealthCheckData, utilsHealthCheckResponses, utilsTestEmailData, utilsTestEmailErrors, utilsTestEmailResponses } from './types.gen';
+import type { conversationsArchiveConversationData, conversationsArchiveConversationErrors, conversationsArchiveConversationResponses, conversationsClearTriageFeedbackData, conversationsClearTriageFeedbackErrors, conversationsClearTriageFeedbackResponses, conversationsCreateConversationData, conversationsCreateConversationErrors, conversationsCreateConversationResponses, conversationsDeleteConversationData, conversationsDeleteConversationErrors, conversationsDeleteConversationResponses, conversationsExportConversationData, conversationsExportConversationErrors, conversationsExportConversationResponses, conversationsReadConversationData, conversationsReadConversationErrors, conversationsReadConversationResponses, conversationsReadConversationsData, conversationsReadConversationsErrors, conversationsReadConversationsResponses, conversationsRestoreConversationData, conversationsRestoreConversationErrors, conversationsRestoreConversationResponses, conversationsSetTriageFeedbackData, conversationsSetTriageFeedbackErrors, conversationsSetTriageFeedbackResponses, conversationsTriageConversationData, conversationsTriageConversationErrors, conversationsTriageConversationResponses, conversationsUpdateConversationData, conversationsUpdateConversationErrors, conversationsUpdateConversationResponses, itemsCreateItemData, itemsCreateItemErrors, itemsCreateItemResponses, itemsDeleteItemData, itemsDeleteItemErrors, itemsDeleteItemResponses, itemsReadItemData, itemsReadItemErrors, itemsReadItemResponses, itemsReadItemsData, itemsReadItemsErrors, itemsReadItemsResponses, itemsUpdateItemData, itemsUpdateItemErrors, itemsUpdateItemResponses, loginLoginAccessTokenData, loginLoginAccessTokenErrors, loginLoginAccessTokenResponses, loginRecoverPasswordData, loginRecoverPasswordErrors, loginRecoverPasswordHtmlContentData, loginRecoverPasswordHtmlContentErrors, loginRecoverPasswordHtmlContentResponses, loginRecoverPasswordResponses, loginResetPasswordData, loginResetPasswordErrors, loginResetPasswordResponses, loginTestTokenData, loginTestTokenResponses, privateCreateUserData, privateCreateUserErrors, privateCreateUserResponses, triageUsageReadTriageUsageData, triageUsageReadTriageUsageResponses, usersCreateUserData, usersCreateUserErrors, usersCreateUserResponses, usersDeleteUserData, usersDeleteUserErrors, usersDeleteUserMeData, usersDeleteUserMeResponses, usersDeleteUserResponses, usersReadUserByIdData, usersReadUserByIdErrors, usersReadUserByIdResponses, usersReadUserMeData, usersReadUserMeResponses, usersReadUsersData, usersReadUsersErrors, usersReadUsersResponses, usersRegisterUserData, usersRegisterUserErrors, usersRegisterUserResponses, usersUpdatePasswordMeData, usersUpdatePasswordMeErrors, usersUpdatePasswordMeResponses, usersUpdateUserData, usersUpdateUserErrors, usersUpdateUserMeData, usersUpdateUserMeErrors, usersUpdateUserMeResponses, usersUpdateUserResponses, utilsHealthCheckData, utilsHealthCheckResponses, utilsTestEmailData, utilsTestEmailErrors, utilsTestEmailResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -371,7 +371,9 @@ export class ConversationsService {
      * Retrieve conversations owned by the current user.
      *
      * `search` is a bounded, case-insensitive title match. It is never logged.
-     * The returned `count` is the filtered total for the owner.
+     * `archived` selects the lifecycle slice: false (default) lists only active
+     * conversations, true lists only archived ones. The returned `count` is the
+     * filtered total for the owner.
      */
     public static readConversations<ThrowOnError extends boolean = true>(options?: Options<conversationsReadConversationsData, ThrowOnError>) {
         return (options?.client ?? client).get<conversationsReadConversationsResponses, conversationsReadConversationsErrors, ThrowOnError>({
@@ -418,6 +420,9 @@ export class ConversationsService {
      * Read Conversation
      *
      * Get one conversation owned by the current user.
+     *
+     * Archived conversations are hidden unless `include_archived` is true. The
+     * ownership check runs first, so a non-owner still receives 403.
      */
     public static readConversation<ThrowOnError extends boolean = true>(options: Options<conversationsReadConversationData, ThrowOnError>) {
         return (options.client ?? client).get<conversationsReadConversationResponses, conversationsReadConversationErrors, ThrowOnError>({
@@ -443,6 +448,37 @@ export class ConversationsService {
                 'Content-Type': 'application/json',
                 ...options.headers
             }
+        });
+    }
+
+    /**
+     * Archive Conversation
+     *
+     * Archive a conversation owned by the current user. Safe to repeat.
+     *
+     * Archiving records a timestamp and hides the conversation from the default
+     * list, search, and detail responses. It never changes `updated_at`.
+     */
+    public static archiveConversation<ThrowOnError extends boolean = true>(options: Options<conversationsArchiveConversationData, ThrowOnError>) {
+        return (options.client ?? client).post<conversationsArchiveConversationResponses, conversationsArchiveConversationErrors, ThrowOnError>({
+            responseType: 'json',
+            security: [{ scheme: 'bearer', type: 'http' }],
+            url: '/api/v1/conversations/{id}/archive',
+            ...options
+        });
+    }
+
+    /**
+     * Restore Conversation
+     *
+     * Restore an archived conversation owned by the current user. Safe to repeat.
+     */
+    public static restoreConversation<ThrowOnError extends boolean = true>(options: Options<conversationsRestoreConversationData, ThrowOnError>) {
+        return (options.client ?? client).post<conversationsRestoreConversationResponses, conversationsRestoreConversationErrors, ThrowOnError>({
+            responseType: 'json',
+            security: [{ scheme: 'bearer', type: 'http' }],
+            url: '/api/v1/conversations/{id}/restore',
+            ...options
         });
     }
 

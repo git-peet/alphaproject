@@ -4,9 +4,11 @@ import { ArrowLeft } from "lucide-react"
 import { Suspense } from "react"
 
 import { ConversationsService } from "@/client"
+import ArchiveConversation from "@/components/Conversations/ArchiveConversation"
 import DeleteConversation from "@/components/Conversations/DeleteConversation"
 import ExportConversation from "@/components/Conversations/ExportConversation"
 import TriageSection from "@/components/Conversations/TriageSection"
+import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
   Card,
@@ -39,7 +41,12 @@ function ConversationDetailContent({
   const navigate = useNavigate()
   const { data: conversation } = useSuspenseQuery({
     queryFn: async () =>
-      (await ConversationsService.readConversation({ path: { id } })).data,
+      (
+        await ConversationsService.readConversation({
+          path: { id },
+          query: { include_archived: true },
+        })
+      ).data,
     queryKey: ["conversations", userId, id],
   })
 
@@ -53,9 +60,14 @@ function ConversationDetailContent({
     <div className="flex flex-col gap-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight">
-            {conversation.title}
-          </h1>
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="text-2xl font-bold tracking-tight">
+              {conversation.title}
+            </h1>
+            {conversation.archived_at ? (
+              <Badge variant="secondary">Archived</Badge>
+            ) : null}
+          </div>
           <p className="text-muted-foreground">
             Created{" "}
             {conversation.created_at
@@ -64,6 +76,12 @@ function ConversationDetailContent({
           </p>
         </div>
         <div className="flex items-center gap-2">
+          <ArchiveConversation
+            id={conversation.id}
+            userId={userId}
+            archived={Boolean(conversation.archived_at)}
+            onArchived={() => navigate({ to: "/conversations" })}
+          />
           <ExportConversation id={conversation.id} />
           <DeleteConversation
             id={conversation.id}

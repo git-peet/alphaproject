@@ -4,6 +4,7 @@ import { ExternalLink } from "lucide-react"
 
 import type { ConversationSummary } from "@/client"
 import type { DataTableFeatures } from "@/components/Common/DataTable"
+import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 
 function formatTimestamp(value: string | null | undefined): string {
@@ -19,7 +20,12 @@ export const columns: ColumnDef<DataTableFeatures, ConversationSummary>[] = [
     accessorKey: "title",
     header: "Title",
     cell: ({ row }) => (
-      <span className="font-medium">{row.original.title}</span>
+      <span className="flex items-center gap-2 font-medium">
+        {row.original.title}
+        {row.original.archived_at ? (
+          <Badge variant="secondary">Archived</Badge>
+        ) : null}
+      </span>
     ),
   },
   {

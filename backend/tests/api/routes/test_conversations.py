@@ -195,12 +195,15 @@ def _list(
     headers: dict[str, str],
     *,
     search: str | None = None,
+    archived: bool | None = None,
     skip: int = 0,
     limit: int = 100,
 ) -> dict:
     params: dict[str, object] = {"skip": skip, "limit": limit}
     if search is not None:
         params["search"] = search
+    if archived is not None:
+        params["archived"] = archived
     response = client.get(
         f"{settings.API_V1_STR}/conversations/", headers=headers, params=params
     )
@@ -352,6 +355,320 @@ def test_pagination_parameters_are_validated(
         client.get(base, headers=headers, params={"search": "x" * 101}).status_code
         == 422
     )
+
+
+# ---------------------------------------------------------------------------
+# Archive and restore
+# ---------------------------------------------------------------------------
+
+
+def _archive_url(conversation_id: str) -> str:
+    return f"{settings.API_V1_STR}/conversations/{conversation_id}/archive"
+
+
+def _restore_url(conversation_id: str) -> str:
+    return f"{settings.API_V1_STR}/conversations/{conversation_id}/restore"
+
+
+def _archive(
+    client: TestClient, headers: dict[str, str], conversation_id: str
+) -> dict:
+    response = client.post(_archive_url(conversation_id), headers=headers)
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def _restore(
+    client: TestClient, headers: dict[str, str], conversation_id: str
+) -> dict:
+    response = client.post(_restore_url(conversation_id), headers=headers)
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def test_archive_sets_archived_at_without_touching_updated_at(
+    client: TestClient, db: Session
+) -> None:
+    headers = _headers_for(client, db)
+    created = _create_conversation(client, headers, "Archive me")
+    assert created["archived_at"] is None
+
+    archived = _archive(client, headers, created["id"])
+
+    assert archived["archived_at"] is not None
+    assert archived["updated_at"] == created["updated_at"]
+    assert archived["transcript"] == "Transcript body"
+
+    db.expire_all()
+    stored = db.get(Conversation, created["id"])
+    assert stored is not None
+    assert stored.archived_at is not None
+    assert stored.transcript == "Transcript body"
+
+
+def test_archive_is_idempotent(client: TestClient, db: Session) -> None:
+    headers = _headers_for(client, db)
+    created = _create_conversation(client, headers, "Archive twice")
+
+    first = _archive(client, headers, created["id"])
+    second = _archive(client, headers, created["id"])
+
+    assert second["archived_at"] == first["archived_at"]
+
+
+def test_restore_clears_archived_at_and_is_idempotent(
+    client: TestClient, db: Session
+) -> None:
+    headers = _headers_for(client, db)
+    created = _create_conversation(client, headers, "Restore me")
+    _archive(client, headers, created["id"])
+
+    restored = _restore(client, headers, created["id"])
+    assert restored["archived_at"] is None
+    assert restored["updated_at"] == created["updated_at"]
+
+    again = _restore(client, headers, created["id"])
+    assert again["archived_at"] is None
+
+    db.expire_all()
+    stored = db.get(Conversation, created["id"])
+    assert stored is not None
+    assert stored.archived_at is None
+
+
+def test_default_list_excludes_archived_conversations(
+    client: TestClient, db: Session
+) -> None:
+    headers = _headers_for(client, db)
+    active = _create_conversation(client, headers, "Active chat")
+    archived = _create_conversation(client, headers, "Archived chat")
+    _archive(client, headers, archived["id"])
+
+    result = _list(client, headers)
+
+    assert result["count"] == 1
+    assert [item["id"] for item in result["data"]] == [active["id"]]
+    assert result["data"][0]["archived_at"] is None
+
+
+def test_archived_list_returns_only_archived_conversations(
+    client: TestClient, db: Session
+) -> None:
+    headers = _headers_for(client, db)
+    _create_conversation(client, headers, "Active chat")
+    archived = _create_conversation(client, headers, "Archived chat")
+    _archive(client, headers, archived["id"])
+
+    result = _list(client, headers, archived=True)
+
+    assert result["count"] == 1
+    assert [item["id"] for item in result["data"]] == [archived["id"]]
+    assert result["data"][0]["archived_at"] is not None
+    assert "transcript" not in result["data"][0]
+
+    explicit_active = _list(client, headers, archived=False)
+    assert explicit_active["count"] == 1
+    assert explicit_active["data"][0]["title"] == "Active chat"
+
+
+def test_archived_list_is_scoped_to_the_owner(
+    client: TestClient, db: Session
+) -> None:
+    owner_headers = _headers_for(client, db)
+    mine = _create_conversation(client, owner_headers, "My archived chat")
+    _archive(client, owner_headers, mine["id"])
+
+    other_headers = _headers_for(client, db)
+    theirs = _create_conversation(client, other_headers, "Their archived chat")
+    _archive(client, other_headers, theirs["id"])
+
+    owner_archived = _list(client, owner_headers, archived=True)
+    assert owner_archived["count"] == 1
+    assert owner_archived["data"][0]["title"] == "My archived chat"
+
+    other_archived = _list(client, other_headers, archived=True)
+    assert other_archived["count"] == 1
+    assert other_archived["data"][0]["title"] == "Their archived chat"
+
+
+def test_search_excludes_archived_by_default_and_matches_when_archived(
+    client: TestClient, db: Session
+) -> None:
+    headers = _headers_for(client, db)
+    _create_conversation(client, headers, "Invoice active")
+    archived = _create_conversation(client, headers, "Invoice archived")
+    _archive(client, headers, archived["id"])
+
+    default_search = _list(client, headers, search="invoice")
+    assert default_search["count"] == 1
+    assert default_search["data"][0]["title"] == "Invoice active"
+
+    archived_search = _list(client, headers, search="invoice", archived=True)
+    assert archived_search["count"] == 1
+    assert archived_search["data"][0]["title"] == "Invoice archived"
+
+
+def test_default_detail_hides_archived_conversation(
+    client: TestClient, db: Session
+) -> None:
+    headers = _headers_for(client, db)
+    created = _create_conversation(client, headers, "Hidden when archived")
+    _archive(client, headers, created["id"])
+
+    hidden = client.get(
+        f"{settings.API_V1_STR}/conversations/{created['id']}", headers=headers
+    )
+    assert hidden.status_code == 404
+    assert hidden.json()["detail"] == "Conversation not found"
+    assert "Hidden when archived" not in hidden.text
+
+    included = client.get(
+        f"{settings.API_V1_STR}/conversations/{created['id']}",
+        headers=headers,
+        params={"include_archived": True},
+    )
+    assert included.status_code == 200
+    assert included.json()["title"] == "Hidden when archived"
+    assert included.json()["archived_at"] is not None
+
+
+def test_archived_detail_still_denies_a_non_owner(
+    client: TestClient, normal_user_token_headers: dict[str, str], db: Session
+) -> None:
+    owner_headers = _headers_for(client, db)
+    created = _create_conversation(client, owner_headers, "Archived private")
+    _archive(client, owner_headers, created["id"])
+
+    response = client.get(
+        f"{settings.API_V1_STR}/conversations/{created['id']}",
+        headers=normal_user_token_headers,
+    )
+    assert response.status_code == 403
+    assert response.json()["detail"] == "Not enough permissions"
+    assert "Archived private" not in response.text
+
+
+def test_triage_rejects_archived_conversation(
+    client: TestClient, db: Session
+) -> None:
+    headers = _headers_for(client, db)
+    created = _create_conversation(client, headers, "Cannot triage")
+    _archive(client, headers, created["id"])
+    _clear_usage(db)
+    scripted = ScriptedTriageClient([_triage_payload()])
+    _use_triage_client(scripted)
+    try:
+        response = client.post(
+            f"{settings.API_V1_STR}/conversations/{created['id']}/triage",
+            headers=headers,
+        )
+    finally:
+        _clear_triage_override()
+
+    assert response.status_code == 409
+    assert response.json()["detail"] == "Conversation is archived"
+    assert scripted.calls == 0
+
+    db.expire_all()
+    stored = db.get(Conversation, created["id"])
+    assert stored is not None
+    assert stored.triage_at is None
+    assert stored.triage_summary is None
+    assert _usage_rows(db) == []
+
+
+def test_restore_allows_triage_again(client: TestClient, db: Session) -> None:
+    headers = _headers_for(client, db)
+    created = _create_conversation(client, headers, "Triage after restore")
+    _archive(client, headers, created["id"])
+    _restore(client, headers, created["id"])
+
+    response = client.post(
+        f"{settings.API_V1_STR}/conversations/{created['id']}/triage",
+        headers=headers,
+    )
+
+    assert response.status_code == 200
+    assert response.json()["summary"] == "Fake triage summary"
+
+
+def test_export_still_works_for_archived_conversation(
+    client: TestClient, db: Session
+) -> None:
+    headers = _headers_for(client, db)
+    created = _create_conversation(client, headers, "Export archived")
+    _archive(client, headers, created["id"])
+
+    response = client.get(
+        f"{settings.API_V1_STR}/conversations/{created['id']}/export",
+        headers=headers,
+    )
+
+    assert response.status_code == 200
+    assert json.loads(response.content)["conversation"]["title"] == "Export archived"
+
+
+def test_archive_and_restore_require_owner(
+    client: TestClient, db: Session
+) -> None:
+    owner_headers = _headers_for(client, db)
+    created = _create_conversation(client, owner_headers, "Owner only")
+
+    other_headers = _headers_for(client, db)
+    assert (
+        client.post(_archive_url(created["id"]), headers=other_headers).status_code
+        == 403
+    )
+    assert (
+        client.post(_restore_url(created["id"]), headers=other_headers).status_code
+        == 403
+    )
+
+    db.expire_all()
+    stored = db.get(Conversation, created["id"])
+    assert stored is not None
+    assert stored.archived_at is None
+
+
+def test_superuser_cannot_archive_another_users_conversation(
+    client: TestClient, superuser_token_headers: dict[str, str], db: Session
+) -> None:
+    conversation = create_random_conversation(db)
+
+    assert (
+        client.post(
+            _archive_url(str(conversation.id)), headers=superuser_token_headers
+        ).status_code
+        == 403
+    )
+    assert (
+        client.post(
+            _restore_url(str(conversation.id)), headers=superuser_token_headers
+        ).status_code
+        == 403
+    )
+
+
+def test_archive_unknown_conversation_returns_404(
+    client: TestClient, superuser_token_headers: dict[str, str]
+) -> None:
+    unknown = uuid.uuid4()
+    response = client.post(
+        _archive_url(str(unknown)), headers=superuser_token_headers
+    )
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Conversation not found"
+
+    restored = client.post(
+        _restore_url(str(unknown)), headers=superuser_token_headers
+    )
+    assert restored.status_code == 404
+
+
+def test_archive_requires_authentication(client: TestClient) -> None:
+    unknown = uuid.uuid4()
+    assert client.post(_archive_url(str(unknown))).status_code == 401
+    assert client.post(_restore_url(str(unknown))).status_code == 401
 
 
 def test_update_conversation(

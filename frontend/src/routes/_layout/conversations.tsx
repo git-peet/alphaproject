@@ -28,12 +28,14 @@ export const Route = createFileRoute("/_layout/conversations")({
 function ConversationsTableContent({
   userId,
   search,
+  archived,
   page,
   onPrevious,
   onNext,
 }: {
   userId: string | null
   search: string
+  archived: boolean
   page: number
   onPrevious: () => void
   onNext: () => void
@@ -42,10 +44,10 @@ function ConversationsTableContent({
     queryFn: async () =>
       (
         await ConversationsService.readConversations({
-          query: { skip: page * PAGE_SIZE, limit: PAGE_SIZE, search },
+          query: { skip: page * PAGE_SIZE, limit: PAGE_SIZE, search, archived },
         })
       ).data,
-    queryKey: ["conversations", userId, { search, page }],
+    queryKey: ["conversations", userId, { search, page, archived }],
   })
 
   const firstRow = conversations.count === 0 ? 0 : page * PAGE_SIZE + 1
@@ -63,12 +65,16 @@ function ConversationsTableContent({
           <h3 className="text-lg font-semibold">
             {search
               ? "No conversations match your search"
-              : "You don't have any conversations yet"}
+              : archived
+                ? "No archived conversations"
+                : "You don't have any conversations yet"}
           </h3>
           <p className="text-muted-foreground">
             {search
               ? "Try a different title"
-              : "Add a transcript to get started with triage"}
+              : archived
+                ? "Archive a conversation to hide it from the active list"
+                : "Add a transcript to get started with triage"}
           </p>
         </div>
       ) : (
@@ -78,7 +84,9 @@ function ConversationsTableContent({
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <p className="text-sm text-muted-foreground">
           {conversations.count === 0
-            ? "No conversations"
+            ? archived
+              ? "No archived conversations"
+              : "No conversations"
             : `Showing ${firstRow} to ${lastRow} of ${conversations.count} conversations`}
         </p>
         <div className="flex items-center gap-2">
@@ -109,12 +117,14 @@ function ConversationsTableContent({
 function ConversationsTable({
   userId,
   search,
+  archived,
   page,
   onPrevious,
   onNext,
 }: {
   userId: string | null
   search: string
+  archived: boolean
   page: number
   onPrevious: () => void
   onNext: () => void
@@ -124,6 +134,7 @@ function ConversationsTable({
       <ConversationsTableContent
         userId={userId}
         search={search}
+        archived={archived}
         page={page}
         onPrevious={onPrevious}
         onNext={onNext}
@@ -138,6 +149,7 @@ function Conversations() {
   const matchRoute = useMatchRoute()
   const [search, setSearch] = useState("")
   const [page, setPage] = useState(0)
+  const [archived, setArchived] = useState(false)
 
   // The detail route is nested under this one, so hand rendering to it when it
   // matches instead of showing the list above the detail view.
@@ -147,6 +159,11 @@ function Conversations() {
 
   const applySearch = (query: string) => {
     setSearch(query)
+    setPage(0)
+  }
+
+  const applyArchived = (showArchived: boolean) => {
+    setArchived(showArchived)
     setPage(0)
   }
 
@@ -162,11 +179,33 @@ function Conversations() {
         <AddConversation userId={userId} />
       </div>
 
-      <ConversationSearch appliedQuery={search} onSearch={applySearch} />
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <ConversationSearch appliedQuery={search} onSearch={applySearch} />
+        <fieldset className="m-0 flex items-center gap-2 border-0 p-0">
+          <legend className="sr-only">Conversation lifecycle filter</legend>
+          <Button
+            variant={archived ? "outline" : "default"}
+            size="sm"
+            aria-pressed={!archived}
+            onClick={() => applyArchived(false)}
+          >
+            Active
+          </Button>
+          <Button
+            variant={archived ? "default" : "outline"}
+            size="sm"
+            aria-pressed={archived}
+            onClick={() => applyArchived(true)}
+          >
+            Archived
+          </Button>
+        </fieldset>
+      </div>
 
       <ConversationsTable
         userId={userId}
         search={search}
+        archived={archived}
         page={page}
         onPrevious={() => setPage((current) => Math.max(current - 1, 0))}
         onNext={() => setPage((current) => current + 1)}

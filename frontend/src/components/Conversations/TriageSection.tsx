@@ -106,13 +106,19 @@ const TriageSection = ({ conversation, userId }: TriageSectionProps) => {
               step.
             </CardDescription>
           </div>
-          <LoadingButton
-            onClick={() => mutation.mutate()}
-            loading={mutation.isPending}
-          >
-            <Sparkles className="mr-2 size-4" />
-            Run triage
-          </LoadingButton>
+          {conversation.archived_at ? (
+            <p className="text-sm text-muted-foreground">
+              Restore this conversation to run triage again.
+            </p>
+          ) : (
+            <LoadingButton
+              onClick={() => mutation.mutate()}
+              loading={mutation.isPending}
+            >
+              <Sparkles className="mr-2 size-4" />
+              Run triage
+            </LoadingButton>
+          )}
         </div>
       </CardHeader>
       <CardContent>

@@ -516,3 +516,113 @@ test.describe("Triage feedback", () => {
     ).toHaveCount(0)
   })
 })
+
+test.describe("Conversation archive and restore", () => {
+  test.use({ storageState: { cookies: [], origins: [] } })
+
+  const apiBase = () => process.env.VITE_API_URL ?? ""
+
+  const seedConversation = async (
+    request: import("@playwright/test").APIRequestContext,
+    email: string,
+    password: string,
+    title: string,
+  ): Promise<{ id: string; token: string }> => {
+    const tokenResponse = await request.post(
+      `${apiBase()}/api/v1/login/access-token`,
+      { form: { username: email, password } },
+    )
+    expect(tokenResponse.ok()).toBeTruthy()
+    const { access_token } = await tokenResponse.json()
+    const created = await request.post(`${apiBase()}/api/v1/conversations/`, {
+      headers: { Authorization: `Bearer ${access_token}` },
+      data: { title, transcript: "Archivable transcript" },
+    })
+    expect(created.ok()).toBeTruthy()
+    const body = await created.json()
+    return { id: body.id as string, token: access_token as string }
+  }
+
+  test("Archive hides a conversation and restore brings it back", async ({
+    page,
+    request,
+  }) => {
+    const email = randomEmail()
+    const password = randomPassword()
+    const title = randomConversationTitle()
+    await createUser({ email, password })
+    await seedConversation(request, email, password, title)
+    await logInUser(page, email, password)
+    await page.goto("/conversations")
+
+    await expect(page.getByText(title)).toBeVisible()
+
+    await page.getByRole("link", { name: `Open ${title}` }).click()
+    await expect(page.getByRole("heading", { name: title })).toBeVisible()
+
+    await page.getByRole("button", { name: "Archive", exact: true }).click()
+    await expect(page.getByText("Conversation archived")).toBeVisible()
+    await page.waitForURL(/\/conversations$/)
+    await expect(
+      page.getByRole("heading", { name: "Conversations", exact: true }),
+    ).toBeVisible()
+    await expect(page.getByText(title)).toHaveCount(0)
+
+    await page.getByRole("button", { name: "Archived", exact: true }).click()
+    await expect(page.getByText(title)).toBeVisible()
+
+    await page.getByRole("link", { name: `Open ${title}` }).click()
+    await expect(page.getByRole("heading", { name: title })).toBeVisible()
+    await expect(page.getByText("Archived", { exact: true })).toBeVisible()
+    await expect(
+      page.getByText("Restore this conversation to run triage again."),
+    ).toBeVisible()
+    await expect(page.getByRole("button", { name: "Run triage" })).toHaveCount(
+      0,
+    )
+
+    await page.getByRole("button", { name: "Restore", exact: true }).click()
+    await expect(page.getByText("Conversation restored")).toBeVisible()
+    await expect(
+      page.getByRole("button", { name: "Archive", exact: true }),
+    ).toBeVisible()
+    await expect(
+      page.getByText("Restore this conversation to run triage again."),
+    ).toHaveCount(0)
+
+    await page.goto("/conversations")
+    await expect(page.getByText(title)).toBeVisible()
+  })
+
+  test("Archived conversations are excluded from the active list by default", async ({
+    page,
+    request,
+  }) => {
+    const email = randomEmail()
+    const password = randomPassword()
+    const title = randomConversationTitle()
+    await createUser({ email, password })
+    const seeded = await seedConversation(request, email, password, title)
+    const archived = await request.post(
+      `${apiBase()}/api/v1/conversations/${seeded.id}/archive`,
+      { headers: { Authorization: `Bearer ${seeded.token}` } },
+    )
+    expect(archived.ok()).toBeTruthy()
+
+    await logInUser(page, email, password)
+    await page.goto("/conversations")
+
+    await expect(
+      page.getByText("You don't have any conversations yet"),
+    ).toBeVisible()
+    await expect(page.getByText(title)).toHaveCount(0)
+
+    await page.getByRole("button", { name: "Archived", exact: true }).click()
+    await expect(page.getByText(title)).toBeVisible()
+
+    await page.goto(`/conversations/${seeded.id}`)
+    await expect(
+      page.getByText("Restore this conversation to run triage again."),
+    ).toBeVisible()
+  })
+})

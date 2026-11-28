@@ -186,6 +186,9 @@ class Conversation(ConversationBase, table=True):
     id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
     created_at: datetime | None = Field(default_factory=get_datetime_utc)
     updated_at: datetime | None = Field(default_factory=get_datetime_utc)
+    # NULL means active. A set timestamp means archived: hidden from the default
+    # list, search, and detail responses, and not re-triageable until restored.
+    archived_at: datetime | None = Field(default=None)
     owner_id: uuid.UUID = Field(
         foreign_key="user.id", nullable=False, ondelete="CASCADE"
     )
@@ -224,6 +227,7 @@ class ConversationSummary(SQLModel):
     owner_id: uuid.UUID
     created_at: datetime | None = None
     updated_at: datetime | None = None
+    archived_at: datetime | None = None
 
 
 # Properties to return via API, id is always required
@@ -232,6 +236,7 @@ class ConversationPublic(ConversationBase):
     owner_id: uuid.UUID
     created_at: datetime | None = None
     updated_at: datetime | None = None
+    archived_at: datetime | None = None
     triage_summary: str | None = None
     triage_intent: str | None = None
     triage_sentiment: TriageSentiment | None = None

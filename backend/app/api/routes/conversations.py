@@ -108,14 +108,21 @@ def read_conversations(
     search: str | None = Query(
         default=None, max_length=CONVERSATION_SEARCH_MAX_LENGTH
     ),
+    archived: bool = Query(default=False),
 ) -> Any:
     """
     Retrieve conversations owned by the current user.
 
     `search` is a bounded, case-insensitive title match. It is never logged.
-    The returned `count` is the filtered total for the owner.
+    `archived` selects the lifecycle slice: false (default) lists only active
+    conversations, true lists only archived ones. The returned `count` is the
+    filtered total for the owner.
     """
     filters = [Conversation.owner_id == current_user.id]
+    if archived:
+        filters.append(col(Conversation.archived_at).is_not(None))
+    else:
+        filters.append(col(Conversation.archived_at).is_(None))
     term = (search or "").strip()
     if term:
         filters.append(col(Conversation.title).icontains(term, autoescape=True))
@@ -139,14 +146,23 @@ def read_conversations(
 
 @router.get("/{id}", response_model=ConversationPublic)
 def read_conversation(
-    session: SessionDep, current_user: CurrentUser, id: uuid.UUID
+    session: SessionDep,
+    current_user: CurrentUser,
+    id: uuid.UUID,
+    include_archived: bool = Query(default=False),
 ) -> Any:
     """
     Get one conversation owned by the current user.
+
+    Archived conversations are hidden unless `include_archived` is true. The
+    ownership check runs first, so a non-owner still receives 403.
     """
-    return _get_owned_conversation(
+    conversation = _get_owned_conversation(
         session=session, current_user=current_user, id=id
     )
+    if conversation.archived_at is not None and not include_archived:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    return conversation
 
 
 @router.post("/", response_model=ConversationPublic)
@@ -187,6 +203,45 @@ def update_conversation(
     session.add(conversation)
     session.commit()
     session.refresh(conversation)
+    return conversation
+
+
+@router.post("/{id}/archive", response_model=ConversationPublic)
+def archive_conversation(
+    session: SessionDep, current_user: CurrentUser, id: uuid.UUID
+) -> Any:
+    """
+    Archive a conversation owned by the current user. Safe to repeat.
+
+    Archiving records a timestamp and hides the conversation from the default
+    list, search, and detail responses. It never changes `updated_at`.
+    """
+    conversation = _get_owned_conversation(
+        session=session, current_user=current_user, id=id
+    )
+    if conversation.archived_at is None:
+        conversation.archived_at = get_datetime_utc()
+        session.add(conversation)
+        session.commit()
+        session.refresh(conversation)
+    return conversation
+
+
+@router.post("/{id}/restore", response_model=ConversationPublic)
+def restore_conversation(
+    session: SessionDep, current_user: CurrentUser, id: uuid.UUID
+) -> Any:
+    """
+    Restore an archived conversation owned by the current user. Safe to repeat.
+    """
+    conversation = _get_owned_conversation(
+        session=session, current_user=current_user, id=id
+    )
+    if conversation.archived_at is not None:
+        conversation.archived_at = None
+        session.add(conversation)
+        session.commit()
+        session.refresh(conversation)
     return conversation
 
 
@@ -269,6 +324,8 @@ def triage_conversation(
     conversation = _get_owned_conversation(
         session=session, current_user=current_user, id=id
     )
+    if conversation.archived_at is not None:
+        raise HTTPException(status_code=409, detail="Conversation is archived")
     run = run_triage(client=triage_client, transcript=conversation.transcript)
 
     if not run.succeeded:

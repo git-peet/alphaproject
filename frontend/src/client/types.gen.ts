@@ -81,6 +81,10 @@ export type ConversationPublic = {
      */
     updated_at?: string | null;
     /**
+     * Archived At
+     */
+    archived_at?: string | null;
+    /**
      * Triage Summary
      */
     triage_summary?: string | null;
@@ -128,6 +132,10 @@ export type ConversationSummary = {
      * Updated At
      */
     updated_at?: string | null;
+    /**
+     * Archived At
+     */
+    archived_at?: string | null;
 };
 
 /**
@@ -1178,6 +1186,10 @@ export type conversationsReadConversationsData = {
          * Search
          */
         search?: string | null;
+        /**
+         * Archived
+         */
+        archived?: boolean;
     };
     url: '/api/v1/conversations/';
 };
@@ -1263,7 +1275,12 @@ export type conversationsReadConversationData = {
          */
         id: string;
     };
-    query?: never;
+    query?: {
+        /**
+         * Include Archived
+         */
+        include_archived?: boolean;
+    };
     url: '/api/v1/conversations/{id}';
 };
 
@@ -1314,6 +1331,66 @@ export type conversationsUpdateConversationResponses = {
 };
 
 export type conversationsUpdateConversationResponse = conversationsUpdateConversationResponses[keyof conversationsUpdateConversationResponses];
+
+export type conversationsArchiveConversationData = {
+    body?: never;
+    path: {
+        /**
+         * Id
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/conversations/{id}/archive';
+};
+
+export type conversationsArchiveConversationErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type conversationsArchiveConversationError = conversationsArchiveConversationErrors[keyof conversationsArchiveConversationErrors];
+
+export type conversationsArchiveConversationResponses = {
+    /**
+     * Successful Response
+     */
+    200: ConversationPublic;
+};
+
+export type conversationsArchiveConversationResponse = conversationsArchiveConversationResponses[keyof conversationsArchiveConversationResponses];
+
+export type conversationsRestoreConversationData = {
+    body?: never;
+    path: {
+        /**
+         * Id
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/conversations/{id}/restore';
+};
+
+export type conversationsRestoreConversationErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type conversationsRestoreConversationError = conversationsRestoreConversationErrors[keyof conversationsRestoreConversationErrors];
+
+export type conversationsRestoreConversationResponses = {
+    /**
+     * Successful Response
+     */
+    200: ConversationPublic;
+};
+
+export type conversationsRestoreConversationResponse = conversationsRestoreConversationResponses[keyof conversationsRestoreConversationResponses];
 
 export type conversationsExportConversationData = {
     body?: never;
