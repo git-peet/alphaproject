@@ -152,6 +152,16 @@ Names are normalized before storage: surrounding whitespace is trimmed, internal
 
 Ownership always comes from the authenticated caller. A conversation id already owned by the caller makes the import idempotent: the response is 200 with `"status": "exists"` and the stored conversation unchanged, so rows are never duplicated and an import never overwrites. An id owned by another account is refused with 409 and changes nothing. A new import returns 200 with `"status": "created"`, preserves the document id, title, transcript and timestamps (missing timestamps default to now), restores the exported triage result, and starts active, untagged, and without feedback. The response body is `{"status": "created" | "exists", "conversation": ConversationPublic}`. Import never logs the document and never calls a provider.
 
+## Triage Result History
+
+A successful `POST /api/v1/conversations/{id}/triage` appends a row to `triage_revision` and marks it current; previous revisions are never modified, so the history is append-only. A unique constraint on `(conversation_id, revision_number)` numbers revisions 1, 2, 3, ... per conversation, and a partial unique index allows at most one row with `is_current` per conversation. `Conversation.triage_*` remains a denormalized projection of the current revision, which is why `ConversationPublic`, the version-1 export document, and import keep their existing shapes.
+
+`GET /api/v1/conversations/{id}/triage/history` lists the caller's revisions newest first: `revision_number`, `is_current`, `summary`, `intent`, `sentiment`, `next_action`, `triaged_at`, and the rating that belongs to that revision. It never returns the transcript, prompt, or model output. Ownership follows the normal conversation rules (403 for a non-owner including superusers, 404 for an unknown id), and archived conversations still expose their history. A conversation that was never triaged returns an empty list.
+
+Feedback belongs to the revision it judged. `PUT /conversations/{id}/triage/feedback` writes the rating onto the current revision and mirrors it onto the conversation projection; re-triage leaves the old rating archived on its old revision (visible in history) and starts the new revision unrated, so the conversation projection shows no rating for the new result. `DELETE /conversations/{id}/triage/feedback` clears only the current revision's rating. If a conversation has a triage result but no revision (data written before this feature), the feedback endpoint backfills one current revision instead of failing. Importing a document whose `triage` is not null creates revision 1 in the same transaction.
+
+The migration for this change also backfills one current revision for every existing conversation that already has a triage result.
+
 ## Email Templates
 
 The email templates are written with [React Email](https://react.email) in `./packages/react-email/`. The `emails` directory holds one component per email and the `ui` directory holds the shared components (layout, heading, button, link, callout).

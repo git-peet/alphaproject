@@ -186,6 +186,20 @@ export type ConversationTriageFeedbackPublic = {
 };
 
 /**
+ * ConversationTriageHistoryPublic
+ */
+export type ConversationTriageHistoryPublic = {
+    /**
+     * Data
+     */
+    data: Array<TriageRevisionPublic>;
+    /**
+     * Count
+     */
+    count: number;
+};
+
+/**
  * ConversationTriagePublic
  */
 export type ConversationTriagePublic = {
@@ -463,6 +477,42 @@ export type TriageFeedback = 'helpful' | 'not_helpful';
  */
 export type TriageFeedbackUpdate = {
     feedback: TriageFeedback;
+};
+
+/**
+ * TriageRevisionPublic
+ */
+export type TriageRevisionPublic = {
+    /**
+     * Revision Number
+     */
+    revision_number: number;
+    /**
+     * Is Current
+     */
+    is_current: boolean;
+    /**
+     * Summary
+     */
+    summary: string;
+    /**
+     * Intent
+     */
+    intent: string;
+    sentiment: TriageSentiment;
+    /**
+     * Next Action
+     */
+    next_action: string;
+    /**
+     * Triaged At
+     */
+    triaged_at: string;
+    feedback?: TriageFeedback | null;
+    /**
+     * Feedback At
+     */
+    feedback_at?: string | null;
 };
 
 /**
@@ -1576,6 +1626,36 @@ export type conversationsTriageConversationResponses = {
 };
 
 export type conversationsTriageConversationResponse = conversationsTriageConversationResponses[keyof conversationsTriageConversationResponses];
+
+export type conversationsReadTriageHistoryData = {
+    body?: never;
+    path: {
+        /**
+         * Id
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/conversations/{id}/triage/history';
+};
+
+export type conversationsReadTriageHistoryErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type conversationsReadTriageHistoryError = conversationsReadTriageHistoryErrors[keyof conversationsReadTriageHistoryErrors];
+
+export type conversationsReadTriageHistoryResponses = {
+    /**
+     * Successful Response
+     */
+    200: ConversationTriageHistoryPublic;
+};
+
+export type conversationsReadTriageHistoryResponse = conversationsReadTriageHistoryResponses[keyof conversationsReadTriageHistoryResponses];
 
 export type conversationsClearTriageFeedbackData = {
     body?: never;

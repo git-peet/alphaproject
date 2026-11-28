@@ -101,10 +101,13 @@ test.describe("Conversations", () => {
 
     await expect(page.getByText("Triage completed")).toBeVisible()
     await expect(page.getByText("Fake triage summary")).toBeVisible()
-    await expect(page.getByText("general", { exact: true })).toBeVisible()
-    await expect(page.getByText("neutral", { exact: true })).toBeVisible()
+    // The result fields live in the triage description list; the history list
+    // below repeats intent and sentiment for each revision.
+    const result = page.locator("dl")
+    await expect(result.getByText("general", { exact: true })).toBeVisible()
+    await expect(result.getByText("neutral", { exact: true })).toBeVisible()
     await expect(
-      page.getByText("Review the conversation", { exact: true }),
+      result.getByText("Review the conversation", { exact: true }),
     ).toBeVisible()
 
     await page.reload()
@@ -865,5 +868,54 @@ test.describe("Conversation import", () => {
     await expect(
       page.getByText("You don't have any conversations yet"),
     ).toBeVisible()
+  })
+})
+
+test.describe("Triage result history", () => {
+  test.use({ storageState: { cookies: [], origins: [] } })
+
+  test("Re-triage appends a revision and keeps the old rating", async ({
+    page,
+  }) => {
+    const email = randomEmail()
+    const password = randomPassword()
+    const title = randomConversationTitle()
+    await createUser({ email, password })
+    await logInUser(page, email, password)
+    await page.goto("/conversations")
+
+    await page.getByRole("button", { name: "Add Conversation" }).click()
+    await page.getByLabel("Title").fill(title)
+    await page.getByLabel("Transcript").fill(randomItemDescription())
+    await page.getByRole("button", { name: "Save" }).click()
+    await expect(page.getByText(title)).toBeVisible()
+
+    await page.getByRole("link", { name: `Open ${title}` }).click()
+    await expect(page.getByRole("heading", { name: title })).toBeVisible()
+    const history = page.locator("ol")
+    await expect(page.getByText("No triage history yet")).toBeVisible()
+
+    await page.getByRole("button", { name: "Run triage" }).click()
+    await expect(history.getByText("Revision 1", { exact: true })).toBeVisible()
+    await expect(history.getByText("Current", { exact: true })).toHaveCount(1)
+    await expect(history.getByText("Helpful", { exact: true })).toHaveCount(0)
+
+    await page.getByRole("button", { name: "Helpful", exact: true }).click()
+    await expect(page.getByText("Feedback saved")).toBeVisible()
+    await expect(history.getByText("Helpful", { exact: true })).toHaveCount(1)
+
+    await page.getByRole("button", { name: "Run triage" }).click()
+    await expect(history.getByText("Revision 2", { exact: true })).toBeVisible()
+    await expect(history.getByText("Revision 1", { exact: true })).toBeVisible()
+    await expect(history.getByText("Current", { exact: true })).toHaveCount(1)
+    await expect(history.getByText("Helpful", { exact: true })).toHaveCount(1)
+
+    const currentRow = history.locator("li").first()
+    await expect(
+      currentRow.getByText("Revision 2", { exact: true }),
+    ).toBeVisible()
+    await expect(currentRow.getByText("Helpful", { exact: true })).toHaveCount(
+      0,
+    )
   })
 })

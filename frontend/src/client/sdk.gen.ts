@@ -2,7 +2,7 @@
 
 import { type Client, type Options as Options2, type TDataShape, urlSearchParamsBodySerializer } from './client';
 import { client } from './client.gen';
-import type { conversationsArchiveConversationData, conversationsArchiveConversationErrors, conversationsArchiveConversationResponses, conversationsClearTriageFeedbackData, conversationsClearTriageFeedbackErrors, conversationsClearTriageFeedbackResponses, conversationsCreateConversationData, conversationsCreateConversationErrors, conversationsCreateConversationResponses, conversationsDeleteConversationData, conversationsDeleteConversationErrors, conversationsDeleteConversationResponses, conversationsExportConversationData, conversationsExportConversationErrors, conversationsExportConversationResponses, conversationsImportConversationData, conversationsImportConversationResponses, conversationsReadConversationData, conversationsReadConversationErrors, conversationsReadConversationResponses, conversationsReadConversationsData, conversationsReadConversationsErrors, conversationsReadConversationsResponses, conversationsRestoreConversationData, conversationsRestoreConversationErrors, conversationsRestoreConversationResponses, conversationsSetConversationTagsData, conversationsSetConversationTagsErrors, conversationsSetConversationTagsResponses, conversationsSetTriageFeedbackData, conversationsSetTriageFeedbackErrors, conversationsSetTriageFeedbackResponses, conversationsTriageConversationData, conversationsTriageConversationErrors, conversationsTriageConversationResponses, conversationsUpdateConversationData, conversationsUpdateConversationErrors, conversationsUpdateConversationResponses, itemsCreateItemData, itemsCreateItemErrors, itemsCreateItemResponses, itemsDeleteItemData, itemsDeleteItemErrors, itemsDeleteItemResponses, itemsReadItemData, itemsReadItemErrors, itemsReadItemResponses, itemsReadItemsData, itemsReadItemsErrors, itemsReadItemsResponses, itemsUpdateItemData, itemsUpdateItemErrors, itemsUpdateItemResponses, loginLoginAccessTokenData, loginLoginAccessTokenErrors, loginLoginAccessTokenResponses, loginRecoverPasswordData, loginRecoverPasswordErrors, loginRecoverPasswordHtmlContentData, loginRecoverPasswordHtmlContentErrors, loginRecoverPasswordHtmlContentResponses, loginRecoverPasswordResponses, loginResetPasswordData, loginResetPasswordErrors, loginResetPasswordResponses, loginTestTokenData, loginTestTokenResponses, privateCreateUserData, privateCreateUserErrors, privateCreateUserResponses, tagsCreateTagData, tagsCreateTagErrors, tagsCreateTagResponses, tagsDeleteTagData, tagsDeleteTagErrors, tagsDeleteTagResponses, tagsReadTagsData, tagsReadTagsResponses, tagsUpdateTagData, tagsUpdateTagErrors, tagsUpdateTagResponses, triageUsageReadTriageUsageData, triageUsageReadTriageUsageResponses, usersCreateUserData, usersCreateUserErrors, usersCreateUserResponses, usersDeleteUserData, usersDeleteUserErrors, usersDeleteUserMeData, usersDeleteUserMeResponses, usersDeleteUserResponses, usersReadUserByIdData, usersReadUserByIdErrors, usersReadUserByIdResponses, usersReadUserMeData, usersReadUserMeResponses, usersReadUsersData, usersReadUsersErrors, usersReadUsersResponses, usersRegisterUserData, usersRegisterUserErrors, usersRegisterUserResponses, usersUpdatePasswordMeData, usersUpdatePasswordMeErrors, usersUpdatePasswordMeResponses, usersUpdateUserData, usersUpdateUserErrors, usersUpdateUserMeData, usersUpdateUserMeErrors, usersUpdateUserMeResponses, usersUpdateUserResponses, utilsHealthCheckData, utilsHealthCheckResponses, utilsTestEmailData, utilsTestEmailErrors, utilsTestEmailResponses } from './types.gen';
+import type { conversationsArchiveConversationData, conversationsArchiveConversationErrors, conversationsArchiveConversationResponses, conversationsClearTriageFeedbackData, conversationsClearTriageFeedbackErrors, conversationsClearTriageFeedbackResponses, conversationsCreateConversationData, conversationsCreateConversationErrors, conversationsCreateConversationResponses, conversationsDeleteConversationData, conversationsDeleteConversationErrors, conversationsDeleteConversationResponses, conversationsExportConversationData, conversationsExportConversationErrors, conversationsExportConversationResponses, conversationsImportConversationData, conversationsImportConversationResponses, conversationsReadConversationData, conversationsReadConversationErrors, conversationsReadConversationResponses, conversationsReadConversationsData, conversationsReadConversationsErrors, conversationsReadConversationsResponses, conversationsReadTriageHistoryData, conversationsReadTriageHistoryErrors, conversationsReadTriageHistoryResponses, conversationsRestoreConversationData, conversationsRestoreConversationErrors, conversationsRestoreConversationResponses, conversationsSetConversationTagsData, conversationsSetConversationTagsErrors, conversationsSetConversationTagsResponses, conversationsSetTriageFeedbackData, conversationsSetTriageFeedbackErrors, conversationsSetTriageFeedbackResponses, conversationsTriageConversationData, conversationsTriageConversationErrors, conversationsTriageConversationResponses, conversationsUpdateConversationData, conversationsUpdateConversationErrors, conversationsUpdateConversationResponses, itemsCreateItemData, itemsCreateItemErrors, itemsCreateItemResponses, itemsDeleteItemData, itemsDeleteItemErrors, itemsDeleteItemResponses, itemsReadItemData, itemsReadItemErrors, itemsReadItemResponses, itemsReadItemsData, itemsReadItemsErrors, itemsReadItemsResponses, itemsUpdateItemData, itemsUpdateItemErrors, itemsUpdateItemResponses, loginLoginAccessTokenData, loginLoginAccessTokenErrors, loginLoginAccessTokenResponses, loginRecoverPasswordData, loginRecoverPasswordErrors, loginRecoverPasswordHtmlContentData, loginRecoverPasswordHtmlContentErrors, loginRecoverPasswordHtmlContentResponses, loginRecoverPasswordResponses, loginResetPasswordData, loginResetPasswordErrors, loginResetPasswordResponses, loginTestTokenData, loginTestTokenResponses, privateCreateUserData, privateCreateUserErrors, privateCreateUserResponses, tagsCreateTagData, tagsCreateTagErrors, tagsCreateTagResponses, tagsDeleteTagData, tagsDeleteTagErrors, tagsDeleteTagResponses, tagsReadTagsData, tagsReadTagsResponses, tagsUpdateTagData, tagsUpdateTagErrors, tagsUpdateTagResponses, triageUsageReadTriageUsageData, triageUsageReadTriageUsageResponses, usersCreateUserData, usersCreateUserErrors, usersCreateUserResponses, usersDeleteUserData, usersDeleteUserErrors, usersDeleteUserMeData, usersDeleteUserMeResponses, usersDeleteUserResponses, usersReadUserByIdData, usersReadUserByIdErrors, usersReadUserByIdResponses, usersReadUserMeData, usersReadUserMeResponses, usersReadUsersData, usersReadUsersErrors, usersReadUsersResponses, usersRegisterUserData, usersRegisterUserErrors, usersRegisterUserResponses, usersUpdatePasswordMeData, usersUpdatePasswordMeErrors, usersUpdatePasswordMeResponses, usersUpdateUserData, usersUpdateUserErrors, usersUpdateUserMeData, usersUpdateUserMeErrors, usersUpdateUserMeResponses, usersUpdateUserResponses, utilsHealthCheckData, utilsHealthCheckResponses, utilsTestEmailData, utilsTestEmailErrors, utilsTestEmailResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -545,9 +545,30 @@ export class ConversationsService {
     }
 
     /**
+     * Read Triage History
+     *
+     * List the triage revisions of a conversation owned by the current user.
+     *
+     * Newest first, metadata only: revision number, the current flag, the result
+     * fields, the timestamp, and the rating that belongs to that revision. The
+     * transcript, prompt, and model output are never part of a revision. Archived
+     * conversations expose history too, so an archived result stays inspectable.
+     */
+    public static readTriageHistory<ThrowOnError extends boolean = true>(options: Options<conversationsReadTriageHistoryData, ThrowOnError>) {
+        return (options.client ?? client).get<conversationsReadTriageHistoryResponses, conversationsReadTriageHistoryErrors, ThrowOnError>({
+            responseType: 'json',
+            security: [{ scheme: 'bearer', type: 'http' }],
+            url: '/api/v1/conversations/{id}/triage/history',
+            ...options
+        });
+    }
+
+    /**
      * Clear Triage Feedback
      *
-     * Clear the feedback on the current triage result. Safe to repeat.
+     * Clear the feedback on the current triage revision. Safe to repeat.
+     *
+     * Only the current revision loses its rating; archived revisions keep theirs.
      */
     public static clearTriageFeedback<ThrowOnError extends boolean = true>(options: Options<conversationsClearTriageFeedbackData, ThrowOnError>) {
         return (options.client ?? client).delete<conversationsClearTriageFeedbackResponses, conversationsClearTriageFeedbackErrors, ThrowOnError>({
@@ -561,9 +582,10 @@ export class ConversationsService {
     /**
      * Set Triage Feedback
      *
-     * Rate the current triage result of a conversation owned by the current user.
+     * Rate the current triage revision of a conversation owned by the current user.
      *
-     * Feedback never changes the triage result itself.
+     * The rating is stored on the revision it judges and mirrored onto the
+     * conversation projection. Feedback never changes the triage result itself.
      */
     public static setTriageFeedback<ThrowOnError extends boolean = true>(options: Options<conversationsSetTriageFeedbackData, ThrowOnError>) {
         return (options.client ?? client).put<conversationsSetTriageFeedbackResponses, conversationsSetTriageFeedbackErrors, ThrowOnError>({

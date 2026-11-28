@@ -204,6 +204,15 @@ As a signed-in user, I want previous triage results kept as history when I re-ru
 
 Diff visualization, restoring an old result as current, cross-user history.
 
+### Run record — 2026-11-28
+
+- **Status:** complete. Source changes are in the application working tree.
+- **Result:** append-only triage revisions with a current pointer, owner-only history metadata endpoint, per-revision feedback, and compact detail-page history list implemented. Backend isolated suite **242 passed**; Playwright **23/23** on disposable stack; client/build/lint clean. Lab DB untouched; migration `e7c3d5b82a41` pending separate approval.
+- **Knowledge:** `triage-revision-projection-pattern` staged and promoted after explicit approval; pending queue empty.
+- **Measured session:** 537 s, 67 tool calls, 2 retrieval calls (0 applicable, 2 no_match), 20.0M tokens, $0.1034, `deepseek-v4.1-flash`, experiment `ALPHA-PBI2`. No gate blocks.
+- **Deviations:** no lab-DB migration; running lab DB still at `d4b6f2a91c37` and incompatible with P2-4 code until `alembic upgrade head`.
+- **Checkpoint:** B deleted after explicit authorization; implementation log retained.
+
 ---
 
 ## P2-5 — Triage feedback analytics

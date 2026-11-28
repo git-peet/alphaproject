@@ -20,6 +20,7 @@ from app.models import (
     Conversation,
     ConversationTriagePublic,
     TriageFeedback,
+    TriageRevision,
     TriageUsage,
     TriageUsageOutcome,
     User,
@@ -2235,3 +2236,413 @@ def test_import_creates_no_tags_or_usage_rows(
     assert tags.json()["count"] == 0
     db.expire_all()
     assert len(_usage_rows(db)) == usage_before
+
+
+# --- triage revision history -----------------------------------------------
+
+REVISION_COLUMNS = {
+    "id",
+    "conversation_id",
+    "revision_number",
+    "is_current",
+    "summary",
+    "intent",
+    "sentiment",
+    "next_action",
+    "triaged_at",
+    "feedback",
+    "feedback_at",
+}
+
+
+def _history(
+    client: TestClient, headers: dict[str, str], conversation_id: str
+) -> dict:
+    response = client.get(
+        f"{settings.API_V1_STR}/conversations/{conversation_id}/triage/history",
+        headers=headers,
+    )
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def _revisions(db: Session, conversation_id: str) -> list[TriageRevision]:
+    db.expire_all()
+    return list(
+        db.exec(
+            select(TriageRevision)
+            .where(TriageRevision.conversation_id == conversation_id)
+            .order_by(TriageRevision.revision_number)
+        ).all()
+    )
+
+
+def test_first_triage_creates_current_revision(
+    client: TestClient, db: Session
+) -> None:
+    headers = _headers_for(client, db)
+    created = _triaged_conversation(client, headers, "First revision")
+
+    history = _history(client, headers, created["id"])
+
+    assert history["count"] == 1
+    revision = history["data"][0]
+    assert revision["revision_number"] == 1
+    assert revision["is_current"] is True
+    assert revision["summary"] == "Fake triage summary"
+    assert revision["feedback"] is None
+    assert revision["feedback_at"] is None
+    assert revision["triaged_at"]
+
+    detail = _detail(client, headers, created["id"])
+    assert detail["triage_summary"] == revision["summary"]
+
+
+def test_second_triage_appends_revision_and_moves_current_pointer(
+    client: TestClient, db: Session
+) -> None:
+    headers = _headers_for(client, db)
+    created = _create_conversation(client, headers, "Two revisions")
+    _use_triage_client(
+        ScriptedTriageClient([_triage_payload(summary="First summary")])
+    )
+    try:
+        first = client.post(
+            f"{settings.API_V1_STR}/conversations/{created['id']}/triage",
+            headers=headers,
+        )
+        assert first.status_code == 200
+        _use_triage_client(
+            ScriptedTriageClient(
+                [_triage_payload(summary="Second summary", sentiment="positive")]
+            )
+        )
+        second = client.post(
+            f"{settings.API_V1_STR}/conversations/{created['id']}/triage",
+            headers=headers,
+        )
+        assert second.status_code == 200
+    finally:
+        _clear_triage_override()
+
+    history = _history(client, headers, created["id"])
+    assert history["count"] == 2
+    assert [item["revision_number"] for item in history["data"]] == [2, 1]
+    assert history["data"][0]["summary"] == "Second summary"
+    assert history["data"][0]["is_current"] is True
+    assert history["data"][1]["summary"] == "First summary"
+    assert history["data"][1]["is_current"] is False
+
+    revisions = _revisions(db, created["id"])
+    assert [revision.is_current for revision in revisions] == [False, True]
+
+
+def test_exactly_one_current_revision_per_conversation(
+    client: TestClient, db: Session
+) -> None:
+    headers = _headers_for(client, db)
+    created = _triaged_conversation(client, headers, "Current pointer")
+    retriaged = client.post(
+        f"{settings.API_V1_STR}/conversations/{created['id']}/triage",
+        headers=headers,
+    )
+    assert retriaged.status_code == 200
+
+    current = [
+        revision
+        for revision in _revisions(db, created["id"])
+        if revision.is_current
+    ]
+    assert len(current) == 1
+    assert current[0].revision_number == 2
+
+
+def test_revision_rows_store_metadata_only(
+    client: TestClient, db: Session
+) -> None:
+    headers = _headers_for(client, db)
+    created = _owned_conversation(client, headers, TRIAGE_TRANSCRIPT_MARKER)
+    triaged = client.post(
+        f"{settings.API_V1_STR}/conversations/{created['id']}/triage",
+        headers=headers,
+    )
+    assert triaged.status_code == 200
+
+    assert set(TriageRevision.__table__.columns.keys()) == REVISION_COLUMNS
+    revisions = _revisions(db, created["id"])
+    assert revisions
+    for revision in revisions:
+        for value in vars(revision).values():
+            if isinstance(value, str):
+                assert TRIAGE_TRANSCRIPT_MARKER not in value
+
+
+def test_history_is_owner_only(
+    client: TestClient, db: Session, superuser_token_headers: dict[str, str]
+) -> None:
+    owner_headers = _headers_for(client, db)
+    other_headers = _headers_for(client, db)
+    created = _triaged_conversation(client, owner_headers, "Private history")
+    url = f"{settings.API_V1_STR}/conversations/{created['id']}/triage/history"
+
+    assert client.get(url, headers=other_headers).status_code == 403
+    assert client.get(url, headers=superuser_token_headers).status_code in (403, 404)
+    assert client.get(url).status_code == 401
+    unknown = client.get(
+        f"{settings.API_V1_STR}/conversations/{uuid.uuid4()}/triage/history",
+        headers=owner_headers,
+    )
+    assert unknown.status_code == 404
+
+
+def test_history_is_empty_for_untriaged_conversation(
+    client: TestClient, db: Session
+) -> None:
+    headers = _headers_for(client, db)
+    created = _create_conversation(client, headers, "Never triaged")
+
+    history = _history(client, headers, created["id"])
+
+    assert history == {"data": [], "count": 0}
+
+
+def test_failed_triage_appends_no_revision(
+    client: TestClient, db: Session
+) -> None:
+    headers = _headers_for(client, db)
+    created = _create_conversation(client, headers, "Failed triage")
+    _use_triage_client(
+        ScriptedTriageClient([TriageProviderError("boom")])
+    )
+    try:
+        response = client.post(
+            f"{settings.API_V1_STR}/conversations/{created['id']}/triage",
+            headers=headers,
+        )
+    finally:
+        _clear_triage_override()
+
+    assert response.status_code == 502
+    assert _revisions(db, created["id"]) == []
+    assert _history(client, headers, created["id"]) == {"data": [], "count": 0}
+
+
+def test_failed_retriage_keeps_previous_current_revision(
+    client: TestClient, db: Session
+) -> None:
+    headers = _headers_for(client, db)
+    created = _triaged_conversation(client, headers, "Failed retriage")
+    _use_triage_client(ScriptedTriageClient([TriageProviderError("boom")]))
+    try:
+        response = client.post(
+            f"{settings.API_V1_STR}/conversations/{created['id']}/triage",
+            headers=headers,
+        )
+    finally:
+        _clear_triage_override()
+
+    assert response.status_code == 502
+    history = _history(client, headers, created["id"])
+    assert history["count"] == 1
+    assert history["data"][0]["revision_number"] == 1
+    assert history["data"][0]["is_current"] is True
+
+
+def test_feedback_attaches_to_the_current_revision(
+    client: TestClient, db: Session
+) -> None:
+    headers = _headers_for(client, db)
+    created = _triaged_conversation(client, headers, "Rate the revision")
+
+    response = client.put(
+        _feedback_url(created["id"]),
+        headers=headers,
+        json={"feedback": "helpful"},
+    )
+    assert response.status_code == 200
+
+    history = _history(client, headers, created["id"])
+    assert history["data"][0]["feedback"] == "helpful"
+    assert history["data"][0]["feedback_at"]
+    assert _detail(client, headers, created["id"])["triage_feedback"] == "helpful"
+    revisions = _revisions(db, created["id"])
+    assert revisions[0].feedback == "helpful"
+
+
+def test_retriage_keeps_old_feedback_on_the_old_revision(
+    client: TestClient, db: Session
+) -> None:
+    headers = _headers_for(client, db)
+    created = _triaged_conversation(client, headers, "Archived rating")
+    first_rating = client.put(
+        _feedback_url(created["id"]),
+        headers=headers,
+        json={"feedback": "not_helpful"},
+    )
+    assert first_rating.status_code == 200
+
+    retriaged = client.post(
+        f"{settings.API_V1_STR}/conversations/{created['id']}/triage",
+        headers=headers,
+    )
+    assert retriaged.status_code == 200
+
+    history = _history(client, headers, created["id"])
+    assert history["count"] == 2
+    newest, oldest = history["data"]
+    assert newest["revision_number"] == 2
+    assert newest["is_current"] is True
+    assert newest["feedback"] is None
+    assert oldest["revision_number"] == 1
+    assert oldest["is_current"] is False
+    assert oldest["feedback"] == "not_helpful"
+
+    detail = _detail(client, headers, created["id"])
+    assert detail["triage_feedback"] is None
+
+
+def test_clear_feedback_clears_only_the_current_revision(
+    client: TestClient, db: Session
+) -> None:
+    headers = _headers_for(client, db)
+    created = _triaged_conversation(client, headers, "Clear current only")
+    client.put(
+        _feedback_url(created["id"]),
+        headers=headers,
+        json={"feedback": "helpful"},
+    )
+    retriaged = client.post(
+        f"{settings.API_V1_STR}/conversations/{created['id']}/triage",
+        headers=headers,
+    )
+    assert retriaged.status_code == 200
+    client.put(
+        _feedback_url(created["id"]),
+        headers=headers,
+        json={"feedback": "not_helpful"},
+    )
+
+    cleared = client.delete(_feedback_url(created["id"]), headers=headers)
+    assert cleared.status_code == 200
+
+    history = _history(client, headers, created["id"])
+    assert history["data"][0]["feedback"] is None
+    assert history["data"][1]["revision_number"] == 1
+    assert history["data"][1]["feedback"] == "helpful"
+    assert _detail(client, headers, created["id"])["triage_feedback"] is None
+
+
+def test_feedback_backfills_a_missing_current_revision(
+    client: TestClient, db: Session
+) -> None:
+    headers = _headers_for(client, db)
+    created = _triaged_conversation(client, headers, "Legacy projection")
+    # Simulate a projection written before the history table existed.
+    db.execute(
+        delete(TriageRevision).where(
+            TriageRevision.conversation_id == created["id"]
+        )
+    )
+    db.commit()
+    db.expire_all()
+    assert _revisions(db, created["id"]) == []
+
+    response = client.put(
+        _feedback_url(created["id"]),
+        headers=headers,
+        json={"feedback": "helpful"},
+    )
+
+    assert response.status_code == 200
+    history = _history(client, headers, created["id"])
+    assert history["count"] == 1
+    assert history["data"][0]["revision_number"] == 1
+    assert history["data"][0]["is_current"] is True
+    assert history["data"][0]["feedback"] == "helpful"
+
+
+def test_revision_numbers_start_at_one_per_conversation(
+    client: TestClient, db: Session
+) -> None:
+    headers = _headers_for(client, db)
+    first = _triaged_conversation(client, headers, "First conversation")
+    second = _triaged_conversation(client, headers, "Second conversation")
+
+    for conversation in (first, second):
+        history = _history(client, headers, conversation["id"])
+        assert [item["revision_number"] for item in history["data"]] == [1]
+
+
+def test_deleting_a_conversation_removes_its_revisions(
+    client: TestClient, db: Session
+) -> None:
+    headers = _headers_for(client, db)
+    created = _triaged_conversation(client, headers, "Delete the history")
+    assert len(_revisions(db, created["id"])) == 1
+
+    deleted = client.delete(
+        f"{settings.API_V1_STR}/conversations/{created['id']}", headers=headers
+    )
+
+    assert deleted.status_code == 200
+    assert _revisions(db, created["id"]) == []
+
+
+def test_import_with_triage_creates_the_first_revision(
+    client: TestClient, db: Session
+) -> None:
+    headers = _headers_for(client, db)
+    document = _import_document(
+        triage={
+            "summary": "Imported summary",
+            "intent": "billing_question",
+            "sentiment": "negative",
+            "next_action": "Send the invoice",
+            "triage_at": "2026-11-20T12:00:00+00:00",
+        }
+    )
+
+    imported = _import(client, headers, document)
+
+    assert imported.status_code == 200, imported.text
+    history = _history(client, headers, imported.json()["conversation"]["id"])
+    assert history["count"] == 1
+    assert history["data"][0]["revision_number"] == 1
+    assert history["data"][0]["is_current"] is True
+    assert history["data"][0]["summary"] == "Imported summary"
+    assert history["data"][0]["feedback"] is None
+
+
+def test_import_without_triage_creates_no_revision(
+    client: TestClient, db: Session
+) -> None:
+    headers = _headers_for(client, db)
+    imported = _import(client, headers, _import_document(triage=None))
+
+    assert imported.status_code == 200
+    assert _history(client, headers, imported.json()["conversation"]["id"]) == {
+        "data": [],
+        "count": 0,
+    }
+
+
+def test_export_still_reports_the_current_triage_result(
+    client: TestClient, db: Session
+) -> None:
+    headers = _headers_for(client, db)
+    created = _triaged_conversation(client, headers, "Export current")
+    retriaged = client.post(
+        f"{settings.API_V1_STR}/conversations/{created['id']}/triage",
+        headers=headers,
+    )
+    assert retriaged.status_code == 200
+
+    exported = client.get(
+        f"{settings.API_V1_STR}/conversations/{created['id']}/export", headers=headers
+    )
+
+    assert exported.status_code == 200
+    document = json.loads(exported.content)
+    assert document["version"] == 1
+    assert document["triage"]["summary"] == "Fake triage summary"
+    assert "history" not in document

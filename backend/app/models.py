@@ -9,7 +9,7 @@ from pydantic import (
     StringConstraints,
     field_validator,
 )
-from sqlalchemy import String, UniqueConstraint
+from sqlalchemy import Index, String, UniqueConstraint, text
 from sqlmodel import Field, Relationship, SQLModel
 
 
@@ -245,6 +245,52 @@ class Conversation(ConversationBase, table=True):
 
 # An owner-scoped label. Names are unique per owner, never shared across
 # accounts, and stored normalized (trimmed, collapsed whitespace, lowercase).
+# Append-only triage history. Rows carry result metadata only: never the
+# transcript, the prompt, or the model output.
+class TriageRevision(SQLModel, table=True):
+    __tablename__ = "triage_revision"
+    __table_args__ = (
+        UniqueConstraint(
+            "conversation_id", "revision_number", name="uq_triage_revision_number"
+        ),
+        # At most one current revision per conversation.
+        Index(
+            "uq_triage_revision_current",
+            "conversation_id",
+            unique=True,
+            postgresql_where=text("is_current"),
+        ),
+    )
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    conversation_id: uuid.UUID = Field(
+        foreign_key="conversation.id", nullable=False, ondelete="CASCADE", index=True
+    )
+    revision_number: int = Field(ge=1)
+    is_current: bool = Field(default=False, nullable=False)
+    summary: str = Field(
+        max_length=TRIAGE_SUMMARY_MAX_LENGTH,
+        sa_type=String(TRIAGE_SUMMARY_MAX_LENGTH),
+    )
+    intent: str = Field(
+        max_length=TRIAGE_INTENT_MAX_LENGTH,
+        sa_type=String(TRIAGE_INTENT_MAX_LENGTH),
+    )
+    sentiment: str = Field(max_length=16, sa_type=String(16))
+    next_action: str = Field(
+        max_length=TRIAGE_NEXT_ACTION_MAX_LENGTH,
+        sa_type=String(TRIAGE_NEXT_ACTION_MAX_LENGTH),
+    )
+    triaged_at: datetime = Field(nullable=False)
+    # A rating belongs to the revision it judged; re-triage never moves it.
+    feedback: str | None = Field(
+        default=None,
+        max_length=TRIAGE_FEEDBACK_MAX_LENGTH,
+        sa_type=String(TRIAGE_FEEDBACK_MAX_LENGTH),
+    )
+    feedback_at: datetime | None = Field(default=None)
+
+
 class Tag(SQLModel, table=True):
     __tablename__ = "tag"
     __table_args__ = (
@@ -424,6 +470,23 @@ class ConversationTriage(SQLModel):
 
 class ConversationTriagePublic(ConversationTriage):
     triage_at: datetime
+
+
+class TriageRevisionPublic(SQLModel):
+    revision_number: int
+    is_current: bool
+    summary: str
+    intent: str
+    sentiment: TriageSentiment
+    next_action: str
+    triaged_at: datetime
+    feedback: TriageFeedback | None = None
+    feedback_at: datetime | None = None
+
+
+class ConversationTriageHistoryPublic(SQLModel):
+    data: list[TriageRevisionPublic]
+    count: int
 
 
 class ConversationsPublic(SQLModel):

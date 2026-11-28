@@ -28,12 +28,14 @@ from app.models import (
     ConversationTagsPublic,
     ConversationTagsUpdate,
     ConversationTriageFeedbackPublic,
+    ConversationTriageHistoryPublic,
     ConversationTriagePublic,
     ConversationUpdate,
     Message,
     Tag,
     TagPublic,
     TriageFeedbackUpdate,
+    TriageRevisionPublic,
     TriageUsage,
     get_datetime_utc,
 )
@@ -47,6 +49,13 @@ from app.triage import (
     TriageRun,
     TriageTimeoutError,
     run_triage,
+)
+from app.triage_history import (
+    apply_revision_feedback,
+    backfill_current_revision,
+    current_revision,
+    list_revisions,
+    record_triage_revision,
 )
 
 logger = logging.getLogger(__name__)
@@ -448,6 +457,12 @@ def triage_conversation(
         raise HTTPException(status_code=502, detail="Triage provider failed")
 
     triaged_at = get_datetime_utc()
+    record_triage_revision(
+        session=session,
+        conversation=conversation,
+        result=result,
+        triaged_at=triaged_at,
+    )
     conversation.sqlmodel_update(
         {
             "triage_summary": result.summary,
@@ -455,7 +470,8 @@ def triage_conversation(
             "triage_sentiment": result.sentiment.value,
             "triage_next_action": result.next_action,
             "triage_at": triaged_at,
-            # Feedback rated a result that no longer exists after re-triage.
+            # The rating belonged to the revision that is no longer current;
+            # it stays archived on that revision and is visible in history.
             "triage_feedback": None,
             "triage_feedback_at": None,
         }
@@ -472,6 +488,33 @@ def triage_conversation(
     )
 
 
+@router.get(
+    "/{id}/triage/history", response_model=ConversationTriageHistoryPublic
+)
+def read_triage_history(
+    session: SessionDep, current_user: CurrentUser, id: uuid.UUID
+) -> Any:
+    """
+    List the triage revisions of a conversation owned by the current user.
+
+    Newest first, metadata only: revision number, the current flag, the result
+    fields, the timestamp, and the rating that belongs to that revision. The
+    transcript, prompt, and model output are never part of a revision. Archived
+    conversations expose history too, so an archived result stays inspectable.
+    """
+    conversation = _get_owned_conversation(
+        session=session, current_user=current_user, id=id
+    )
+    revisions = list_revisions(session=session, conversation_id=conversation.id)
+    return ConversationTriageHistoryPublic(
+        data=[
+            TriageRevisionPublic.model_validate(revision)
+            for revision in revisions
+        ],
+        count=len(revisions),
+    )
+
+
 @router.put(
     "/{id}/triage/feedback", response_model=ConversationTriageFeedbackPublic
 )
@@ -483,9 +526,10 @@ def set_triage_feedback(
     feedback_in: TriageFeedbackUpdate,
 ) -> Any:
     """
-    Rate the current triage result of a conversation owned by the current user.
+    Rate the current triage revision of a conversation owned by the current user.
 
-    Feedback never changes the triage result itself.
+    The rating is stored on the revision it judges and mirrored onto the
+    conversation projection. Feedback never changes the triage result itself.
     """
     conversation = _get_owned_conversation(
         session=session, current_user=current_user, id=id
@@ -493,7 +537,22 @@ def set_triage_feedback(
     if conversation.triage_at is None:
         raise HTTPException(status_code=409, detail="No triage result to rate")
 
+    revision = current_revision(session=session, conversation_id=conversation.id)
+    if revision is None:
+        # A projection without a revision predates the history table.
+        revision = backfill_current_revision(
+            session=session, conversation=conversation
+        )
+    if revision is None:
+        raise HTTPException(status_code=409, detail="No triage result to rate")
+
     feedback_at = get_datetime_utc()
+    apply_revision_feedback(
+        session=session,
+        revision=revision,
+        feedback=feedback_in.feedback.value,
+        feedback_at=feedback_at,
+    )
     conversation.sqlmodel_update(
         {
             "triage_feedback": feedback_in.feedback.value,
@@ -514,11 +573,18 @@ def clear_triage_feedback(
     session: SessionDep, current_user: CurrentUser, id: uuid.UUID
 ) -> Any:
     """
-    Clear the feedback on the current triage result. Safe to repeat.
+    Clear the feedback on the current triage revision. Safe to repeat.
+
+    Only the current revision loses its rating; archived revisions keep theirs.
     """
     conversation = _get_owned_conversation(
         session=session, current_user=current_user, id=id
     )
+    revision = current_revision(session=session, conversation_id=conversation.id)
+    if revision is not None:
+        apply_revision_feedback(
+            session=session, revision=revision, feedback=None, feedback_at=None
+        )
     conversation.sqlmodel_update(
         {"triage_feedback": None, "triage_feedback_at": None}
     )

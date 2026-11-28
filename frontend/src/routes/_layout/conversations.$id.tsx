@@ -8,6 +8,7 @@ import ArchiveConversation from "@/components/Conversations/ArchiveConversation"
 import ConversationTags from "@/components/Conversations/ConversationTags"
 import DeleteConversation from "@/components/Conversations/DeleteConversation"
 import ExportConversation from "@/components/Conversations/ExportConversation"
+import TriageHistory from "@/components/Conversations/TriageHistory"
 import TriageSection from "@/components/Conversations/TriageSection"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -123,6 +124,19 @@ function ConversationDetailContent({
       </Card>
 
       <TriageSection conversation={conversation} userId={userId} />
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Triage history</CardTitle>
+          <CardDescription>
+            Every stored result, newest first. Previous results and their
+            ratings are kept unchanged.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <TriageHistory conversationId={conversation.id} userId={userId} />
+        </CardContent>
+      </Card>
     </div>
   )
 }

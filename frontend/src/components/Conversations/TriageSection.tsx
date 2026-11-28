@@ -55,6 +55,9 @@ const TriageSection = ({ conversation, userId }: TriageSectionProps) => {
         queryKey: ["conversations", userId, conversation.id],
       })
       queryClient.invalidateQueries({ queryKey: ["conversations", userId] })
+      queryClient.invalidateQueries({
+        queryKey: ["triageHistory", userId, conversation.id],
+      })
     },
   })
 
@@ -72,6 +75,9 @@ const TriageSection = ({ conversation, userId }: TriageSectionProps) => {
       queryClient.invalidateQueries({
         queryKey: ["conversations", userId, conversation.id],
       })
+      queryClient.invalidateQueries({
+        queryKey: ["triageHistory", userId, conversation.id],
+      })
     },
   })
 
@@ -87,6 +93,9 @@ const TriageSection = ({ conversation, userId }: TriageSectionProps) => {
     onSettled: () => {
       queryClient.invalidateQueries({
         queryKey: ["conversations", userId, conversation.id],
+      })
+      queryClient.invalidateQueries({
+        queryKey: ["triageHistory", userId, conversation.id],
       })
     },
   })

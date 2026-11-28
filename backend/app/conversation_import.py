@@ -16,6 +16,7 @@ from app.models import (
     Conversation,
     ConversationImportDocument,
     ImportOutcome,
+    TriageRevision,
     get_datetime_utc,
 )
 
@@ -107,6 +108,24 @@ def apply_import_document(
         document=document, owner_id=owner_id
     )
     session.add(conversation)
+    triage = document.triage
+    if triage is not None:
+        # An imported result is the conversation's first revision, so the
+        # projection and its current revision always agree.
+        session.add(
+            TriageRevision(
+                conversation_id=conversation.id,
+                revision_number=1,
+                is_current=True,
+                summary=triage.summary,
+                intent=triage.intent,
+                sentiment=triage.sentiment.value,
+                next_action=triage.next_action,
+                triaged_at=triage.triage_at,
+                feedback=None,
+                feedback_at=None,
+            )
+        )
     try:
         session.commit()
     except IntegrityError:
