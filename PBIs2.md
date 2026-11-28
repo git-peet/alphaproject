@@ -167,6 +167,15 @@ As a signed-in user, I want to import a conversation exported by this applicatio
 
 Import from other formats, bulk import, importing other users' data.
 
+### Run record — 2026-11-28
+
+- **Status:** complete. Source changes are in the application working tree.
+- **Result:** validated JSON import with idempotent stable IDs, identity-field rejection, size/schema limits, and upload UI. Backend isolated suite **225 passed**; Playwright **22/22** on disposable stack; client/build/lint clean. No schema change and no lab-DB access.
+- **Knowledge:** `echo-safe-raw-body-endpoints` staged and promoted after explicit approval; pending queue empty.
+- **Measured session:** 854 s, 72 tool calls, 2 retrieval calls (1 applicable, 1 no_match), 16.2M tokens, $0.0980, `deepseek-v4.1-flash`, experiment `ALPHA-PBI2`. No gate blocks.
+- **Deviations:** none that changed task outcome.
+- **Checkpoint:** B deleted after explicit authorization; implementation log retained.
+
 ---
 
 ## P2-4 — Triage result version history
