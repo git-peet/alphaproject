@@ -755,3 +755,115 @@ test.describe("Conversation tags", () => {
     await expect(page.getByText(urgentOnlyTitle)).toBeVisible()
   })
 })
+
+test.describe("Conversation import", () => {
+  test.use({ storageState: { cookies: [], origins: [] } })
+
+  const apiBase = () => process.env.VITE_API_URL ?? ""
+
+  // Produce a real export document, then delete the conversation so the import
+  // has something to restore.
+  const seedExport = async (
+    request: import("@playwright/test").APIRequestContext,
+    email: string,
+    password: string,
+    title: string,
+  ): Promise<{ document: unknown; id: string }> => {
+    const tokenResponse = await request.post(
+      `${apiBase()}/api/v1/login/access-token`,
+      { form: { username: email, password } },
+    )
+    expect(tokenResponse.ok()).toBeTruthy()
+    const { access_token } = await tokenResponse.json()
+    const headers = { Authorization: `Bearer ${access_token}` }
+    const created = await request.post(`${apiBase()}/api/v1/conversations/`, {
+      headers,
+      data: { title, transcript: "Imported transcript body" },
+    })
+    expect(created.ok()).toBeTruthy()
+    const { id } = await created.json()
+    const exported = await request.get(
+      `${apiBase()}/api/v1/conversations/${id}/export`,
+      { headers },
+    )
+    expect(exported.ok()).toBeTruthy()
+    const document = await exported.json()
+    const deleted = await request.delete(
+      `${apiBase()}/api/v1/conversations/${id}`,
+      { headers },
+    )
+    expect(deleted.ok()).toBeTruthy()
+    return { document, id: id as string }
+  }
+
+  const upload = async (
+    page: import("@playwright/test").Page,
+    document: unknown,
+  ) => {
+    await page.getByLabel("Import conversation file").setInputFiles({
+      name: "conversation.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(JSON.stringify(document)),
+    })
+  }
+
+  test("Import restores an exported conversation", async ({
+    page,
+    request,
+  }) => {
+    const email = randomEmail()
+    const password = randomPassword()
+    const title = randomConversationTitle()
+    await createUser({ email, password })
+    const { document } = await seedExport(request, email, password, title)
+    await logInUser(page, email, password)
+    await page.goto("/conversations")
+
+    await expect(
+      page.getByText("You don't have any conversations yet"),
+    ).toBeVisible()
+
+    await upload(page, document)
+
+    await expect(page.getByText("Conversation imported")).toBeVisible()
+    await expect(page.getByText(title)).toBeVisible()
+  })
+
+  test("Importing the same document twice reports it already exists", async ({
+    page,
+    request,
+  }) => {
+    const email = randomEmail()
+    const password = randomPassword()
+    const title = randomConversationTitle()
+    await createUser({ email, password })
+    const { document } = await seedExport(request, email, password, title)
+    await logInUser(page, email, password)
+    await page.goto("/conversations")
+
+    await upload(page, document)
+    await expect(page.getByText("Conversation imported")).toBeVisible()
+    await expect(page.getByText(title)).toBeVisible()
+
+    await upload(page, document)
+    await expect(page.getByText("Conversation already imported")).toBeVisible()
+    await expect(page.getByText(title)).toHaveCount(1)
+  })
+
+  test("An invalid document is rejected without creating a conversation", async ({
+    page,
+  }) => {
+    const email = randomEmail()
+    const password = randomPassword()
+    await createUser({ email, password })
+    await logInUser(page, email, password)
+    await page.goto("/conversations")
+
+    await upload(page, { format: "conversation-export", version: 99 })
+
+    await expect(page.getByText("Invalid import document")).toBeVisible()
+    await expect(
+      page.getByText("You don't have any conversations yet"),
+    ).toBeVisible()
+  })
+})

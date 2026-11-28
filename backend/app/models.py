@@ -1,9 +1,14 @@
 import uuid
 from datetime import UTC, datetime
 from enum import StrEnum
-from typing import Annotated
+from typing import Annotated, Literal
 
-from pydantic import EmailStr, StringConstraints
+from pydantic import (
+    ConfigDict,
+    EmailStr,
+    StringConstraints,
+    field_validator,
+)
 from sqlalchemy import String, UniqueConstraint
 from sqlmodel import Field, Relationship, SQLModel
 
@@ -291,6 +296,74 @@ class ConversationTagsPublic(SQLModel):
     tags: list[TagPublic]
 
 
+class ImportOutcome(StrEnum):
+    CREATED = "created"
+    EXISTS = "exists"
+
+
+class ConversationImportConversation(SQLModel):
+    """The `conversation` block of an exported document.
+
+    Strict on purpose: any key the export does not produce, including identity
+    fields such as `owner_id`, is refused before anything is stored.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: uuid.UUID
+    title: str = Field(min_length=1, max_length=CONVERSATION_TITLE_MAX_LENGTH)
+    transcript: str = Field(
+        min_length=1, max_length=CONVERSATION_TRANSCRIPT_MAX_LENGTH
+    )
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
+
+    @field_validator("created_at", "updated_at")
+    @classmethod
+    def _assume_utc(cls, value: datetime | None) -> datetime | None:
+        if value is not None and value.tzinfo is None:
+            return value.replace(tzinfo=UTC)
+        return value
+
+
+class ConversationImportTriage(SQLModel):
+    """The `triage` block of an exported document."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    summary: str = Field(min_length=1, max_length=TRIAGE_SUMMARY_MAX_LENGTH)
+    intent: Annotated[
+        str,
+        StringConstraints(
+            min_length=1,
+            max_length=TRIAGE_INTENT_MAX_LENGTH,
+            pattern=r"^[a-z][a-z0-9_-]*$",
+        ),
+    ]
+    sentiment: TriageSentiment
+    next_action: str = Field(min_length=1, max_length=TRIAGE_NEXT_ACTION_MAX_LENGTH)
+    triage_at: datetime
+
+    @field_validator("triage_at")
+    @classmethod
+    def _assume_utc(cls, value: datetime) -> datetime:
+        if value.tzinfo is None:
+            return value.replace(tzinfo=UTC)
+        return value
+
+
+class ConversationImportDocument(SQLModel):
+    """One complete version-1 export document."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    format: Literal["conversation-export"]
+    version: Literal[1]
+    exported_at: datetime
+    conversation: ConversationImportConversation
+    triage: ConversationImportTriage | None = None
+
+
 # List projection, deliberately without the transcript
 class ConversationSummary(SQLModel):
     id: uuid.UUID
@@ -317,6 +390,11 @@ class ConversationPublic(ConversationBase):
     triage_at: datetime | None = None
     triage_feedback: TriageFeedback | None = None
     triage_feedback_at: datetime | None = None
+
+
+class ConversationImportResult(SQLModel):
+    status: ImportOutcome
+    conversation: ConversationPublic
 
 
 class TriageFeedbackUpdate(SQLModel):

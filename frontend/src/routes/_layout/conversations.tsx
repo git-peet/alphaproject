@@ -8,6 +8,7 @@ import { DataTable } from "@/components/Common/DataTable"
 import AddConversation from "@/components/Conversations/AddConversation"
 import ConversationSearch from "@/components/Conversations/ConversationSearch"
 import { columns } from "@/components/Conversations/columns"
+import ImportConversation from "@/components/Conversations/ImportConversation"
 import TagFilter from "@/components/Conversations/TagFilter"
 import PendingConversations from "@/components/Pending/PendingConversations"
 import { Button } from "@/components/ui/button"
@@ -198,7 +199,10 @@ function Conversations() {
             Create conversations and triage them
           </p>
         </div>
-        <AddConversation userId={userId} />
+        <div className="flex items-center gap-2">
+          <ImportConversation userId={userId} />
+          <AddConversation userId={userId} />
+        </div>
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-2">

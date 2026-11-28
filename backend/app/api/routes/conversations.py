@@ -3,15 +3,24 @@ import logging
 import uuid
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Query, Response
+from fastapi import APIRouter, HTTPException, Query, Request, Response
 from sqlalchemy.orm import selectinload
 from sqlmodel import col, func, select
 
 from app.api.deps import CurrentUser, SessionDep
+from app.conversation_import import (
+    CONVERSATION_ID_UNAVAILABLE,
+    MAX_IMPORT_BYTES,
+    TOO_LARGE_IMPORT_DOCUMENT,
+    ImportConflictError,
+    apply_import_document,
+    parse_conversation_import,
+)
 from app.models import (
     CONVERSATION_TRANSCRIPT_MAX_LENGTH,
     Conversation,
     ConversationCreate,
+    ConversationImportResult,
     ConversationPublic,
     ConversationsPublic,
     ConversationSummary,
@@ -228,6 +237,57 @@ def create_conversation(
     session.commit()
     session.refresh(conversation)
     return conversation
+
+
+@router.post("/import", response_model=ConversationImportResult)
+async def import_conversation(
+    request: Request,
+    session: SessionDep,
+    current_user: CurrentUser,
+) -> Any:
+    """
+    Import one conversation from this application's exported JSON document.
+
+    The document is validated in full before anything is stored, so a rejected
+    file creates nothing. Ownership always comes from the authenticated caller:
+    the document cannot name an owner, and an id already used by another account
+    is refused. Repeating an import of the caller's own document returns the
+    stored conversation without overwriting it. Rejections carry a fixed message,
+    because neither the document nor its transcript may be echoed or logged.
+    """
+    declared_length = request.headers.get("content-length")
+    if declared_length is not None:
+        try:
+            declared = int(declared_length)
+        except ValueError:
+            declared = None
+        if declared is not None and declared > MAX_IMPORT_BYTES:
+            raise HTTPException(status_code=413, detail=TOO_LARGE_IMPORT_DOCUMENT)
+
+    raw = await request.body()
+    if len(raw) > MAX_IMPORT_BYTES:
+        raise HTTPException(status_code=413, detail=TOO_LARGE_IMPORT_DOCUMENT)
+
+    try:
+        document = parse_conversation_import(raw)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    try:
+        outcome, conversation = apply_import_document(
+            session=session, owner_id=current_user.id, document=document
+        )
+    except ImportConflictError as exc:
+        raise HTTPException(
+            status_code=409, detail=CONVERSATION_ID_UNAVAILABLE
+        ) from exc
+
+    return ConversationImportResult(
+        status=outcome,
+        conversation=ConversationPublic.model_validate(
+            conversation, update={"tags": _sorted_tags(conversation.tags)}
+        ),
+    )
 
 
 @router.put("/{id}", response_model=ConversationPublic)

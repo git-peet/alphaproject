@@ -51,6 +51,14 @@ export type ConversationCreate = {
 };
 
 /**
+ * ConversationImportResult
+ */
+export type ConversationImportResult = {
+    status: ImportOutcome;
+    conversation: ConversationPublic;
+};
+
+/**
  * ConversationPublic
  */
 export type ConversationPublic = {
@@ -237,6 +245,11 @@ export type HTTPValidationError = {
      */
     detail?: Array<ValidationError>;
 };
+
+/**
+ * ImportOutcome
+ */
+export type ImportOutcome = 'created' | 'exists';
 
 /**
  * ItemCreate
@@ -1429,6 +1442,22 @@ export type conversationsUpdateConversationResponses = {
 };
 
 export type conversationsUpdateConversationResponse = conversationsUpdateConversationResponses[keyof conversationsUpdateConversationResponses];
+
+export type conversationsImportConversationData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/conversations/import';
+};
+
+export type conversationsImportConversationResponses = {
+    /**
+     * Successful Response
+     */
+    200: ConversationImportResult;
+};
+
+export type conversationsImportConversationResponse = conversationsImportConversationResponses[keyof conversationsImportConversationResponses];
 
 export type conversationsArchiveConversationData = {
     body?: never;

@@ -146,6 +146,12 @@ Names are normalized before storage: surrounding whitespace is trimmed, internal
 
 `GET /api/v1/conversations/?tags=work&tags=urgent` filters the owner's list to conversations carrying **all** listed tags, and composes with `search`, `archived`, `skip`, and `limit` (the returned `count` stays the filtered total). Filter values use the same normalization; a value that cannot name a stored tag simply matches nothing. Conversation list and detail responses expose `tags` sorted by name.
 
+## Conversation Import
+
+`POST /api/v1/conversations/import` accepts one version-1 export document verbatim as its JSON request body (`Content-Type: application/json`), so a file produced by `GET /api/v1/conversations/{id}/export` can be posted unchanged. The document is validated in full before anything is stored: `format` must be `conversation-export`, `version` must be `1`, `exported_at` and the `conversation` block are required, every key the export does not produce is refused (including `owner_id`, `user_id`, and `tags`), title and transcript keep the existing 255 / 20 000-character limits, triage values must satisfy the existing limits and enums, and a body over 64 KiB is refused with 413. Rejections return one fixed message and never echo the document, because it contains the transcript.
+
+Ownership always comes from the authenticated caller. A conversation id already owned by the caller makes the import idempotent: the response is 200 with `"status": "exists"` and the stored conversation unchanged, so rows are never duplicated and an import never overwrites. An id owned by another account is refused with 409 and changes nothing. A new import returns 200 with `"status": "created"`, preserves the document id, title, transcript and timestamps (missing timestamps default to now), restores the exported triage result, and starts active, untagged, and without feedback. The response body is `{"status": "created" | "exists", "conversation": ConversationPublic}`. Import never logs the document and never calls a provider.
+
 ## Email Templates
 
 The email templates are written with [React Email](https://react.email) in `./packages/react-email/`. The `emails` directory holds one component per email and the `ui` directory holds the shared components (layout, heading, button, link, callout).

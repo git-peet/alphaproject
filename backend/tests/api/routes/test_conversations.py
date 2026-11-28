@@ -6,9 +6,16 @@ from fastapi.testclient import TestClient
 from sqlmodel import Session, delete, select
 
 from app import crud
+from app.conversation_import import (
+    CONVERSATION_ID_UNAVAILABLE,
+    INVALID_IMPORT_DOCUMENT,
+    MAX_IMPORT_BYTES,
+    TOO_LARGE_IMPORT_DOCUMENT,
+)
 from app.core.config import settings
 from app.main import app
 from app.models import (
+    CONVERSATION_TITLE_MAX_LENGTH,
     CONVERSATION_TRANSCRIPT_MAX_LENGTH,
     Conversation,
     ConversationTriagePublic,
@@ -1803,5 +1810,428 @@ def test_feedback_does_not_change_the_triage_result_or_usage(
     ):
         assert before[field] == after[field]
 
+    db.expire_all()
+    assert len(_usage_rows(db)) == usage_before
+
+
+# --- conversation import ---------------------------------------------------
+
+IMPORT_URL = f"{settings.API_V1_STR}/conversations/import"
+SECRET_MARKER = "SecretTranscriptMarker-"
+
+
+def _import_document(
+    *,
+    conversation_id: uuid.UUID | None = None,
+    title: str = "Imported chat",
+    transcript: str = "Imported transcript",
+    created_at: str | None = "2026-11-01T09:00:00+00:00",
+    updated_at: str | None = "2026-11-02T09:00:00+00:00",
+    triage: dict | None = None,
+) -> dict:
+    return {
+        "format": "conversation-export",
+        "version": 1,
+        "exported_at": "2026-11-28T10:00:00+00:00",
+        "conversation": {
+            "id": str(conversation_id or uuid.uuid4()),
+            "title": title,
+            "transcript": transcript,
+            "created_at": created_at,
+            "updated_at": updated_at,
+        },
+        "triage": triage,
+    }
+
+
+def _import(
+    client: TestClient,
+    headers: dict[str, str],
+    document: dict | None = None,
+    *,
+    content: bytes | None = None,
+):
+    if content is None:
+        content = json.dumps(document).encode("utf-8")
+    return client.post(
+        IMPORT_URL,
+        headers={**headers, "Content-Type": "application/json"},
+        content=content,
+    )
+
+
+def _detail(
+    client: TestClient, headers: dict[str, str], conversation_id: str
+) -> dict:
+    response = client.get(
+        f"{settings.API_V1_STR}/conversations/{conversation_id}", headers=headers
+    )
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def test_import_creates_conversation_from_document(
+    client: TestClient, db: Session
+) -> None:
+    headers = _headers_for(client, db)
+    conversation_id = uuid.uuid4()
+    document = _import_document(
+        conversation_id=conversation_id,
+        title="Imported title",
+        transcript="Imported transcript body",
+    )
+
+    response = _import(client, headers, document)
+
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    assert payload["status"] == "created"
+    imported = payload["conversation"]
+    assert imported["id"] == str(conversation_id)
+    assert imported["title"] == "Imported title"
+    assert imported["transcript"] == "Imported transcript body"
+    assert imported["created_at"].startswith("2026-11-01T09:00:00")
+    assert imported["updated_at"].startswith("2026-11-02T09:00:00")
+    assert imported["archived_at"] is None
+    assert imported["triage_at"] is None
+    assert imported["tags"] == []
+
+    listed = _list(client, headers)
+    assert listed["count"] == 1
+    assert listed["data"][0]["id"] == str(conversation_id)
+
+
+def test_import_restores_exported_triage_metadata(
+    client: TestClient, db: Session
+) -> None:
+    headers = _headers_for(client, db)
+    document = _import_document(
+        triage={
+            "summary": "Customer asks for a refund",
+            "intent": "refund_request",
+            "sentiment": "negative",
+            "next_action": "Check the order status",
+            "triage_at": "2026-11-20T12:00:00+00:00",
+        }
+    )
+
+    response = _import(client, headers, document)
+
+    assert response.status_code == 200, response.text
+    detail = _detail(client, headers, response.json()["conversation"]["id"])
+    assert detail["triage_summary"] == "Customer asks for a refund"
+    assert detail["triage_intent"] == "refund_request"
+    assert detail["triage_sentiment"] == "negative"
+    assert detail["triage_next_action"] == "Check the order status"
+    assert detail["triage_at"].startswith("2026-11-20T12:00:00")
+    assert detail["triage_feedback"] is None
+    assert detail["triage_feedback_at"] is None
+
+
+def test_import_with_null_triage_leaves_conversation_untriaged(
+    client: TestClient, db: Session
+) -> None:
+    headers = _headers_for(client, db)
+    response = _import(client, headers, _import_document(triage=None))
+
+    assert response.status_code == 200, response.text
+    detail = _detail(client, headers, response.json()["conversation"]["id"])
+    assert detail["triage_at"] is None
+    assert detail["triage_summary"] is None
+
+
+def test_import_defaults_missing_timestamps(
+    client: TestClient, db: Session
+) -> None:
+    headers = _headers_for(client, db)
+    document = _import_document(created_at=None, updated_at=None)
+
+    response = _import(client, headers, document)
+
+    assert response.status_code == 200, response.text
+    imported = response.json()["conversation"]
+    assert imported["created_at"]
+    assert imported["updated_at"]
+
+
+def test_export_then_import_round_trip(client: TestClient, db: Session) -> None:
+    headers = _headers_for(client, db)
+    created = _create_conversation(client, headers, "Round trip chat")
+    exported = client.get(
+        f"{settings.API_V1_STR}/conversations/{created['id']}/export", headers=headers
+    )
+    assert exported.status_code == 200
+    document = json.loads(exported.content)
+    assert (
+        client.delete(
+            f"{settings.API_V1_STR}/conversations/{created['id']}", headers=headers
+        ).status_code
+        == 200
+    )
+
+    response = _import(client, headers, document)
+
+    assert response.status_code == 200, response.text
+    assert response.json()["status"] == "created"
+    restored = response.json()["conversation"]
+    assert restored["id"] == created["id"]
+    assert restored["title"] == created["title"]
+    assert restored["transcript"] == created["transcript"]
+    assert _list(client, headers)["count"] == 1
+
+
+def test_duplicate_import_returns_exists_without_new_row(
+    client: TestClient, db: Session
+) -> None:
+    headers = _headers_for(client, db)
+    document = _import_document()
+
+    first = _import(client, headers, document)
+    second = _import(client, headers, document)
+
+    assert first.status_code == 200
+    assert first.json()["status"] == "created"
+    assert second.status_code == 200, second.text
+    assert second.json()["status"] == "exists"
+    assert second.json()["conversation"]["id"] == first.json()["conversation"]["id"]
+    assert _list(client, headers)["count"] == 1
+
+
+def test_duplicate_import_does_not_overwrite_stored_conversation(
+    client: TestClient, db: Session
+) -> None:
+    headers = _headers_for(client, db)
+    conversation_id = uuid.uuid4()
+    first = _import(
+        client,
+        headers,
+        _import_document(
+            conversation_id=conversation_id, title="Original", transcript="Original body"
+        ),
+    )
+    assert first.status_code == 200
+
+    second = _import(
+        client,
+        headers,
+        _import_document(
+            conversation_id=conversation_id, title="Replacement", transcript="New body"
+        ),
+    )
+
+    assert second.status_code == 200
+    assert second.json()["status"] == "exists"
+    detail = _detail(client, headers, str(conversation_id))
+    assert detail["title"] == "Original"
+    assert detail["transcript"] == "Original body"
+
+
+def test_import_rejects_owner_id_in_conversation_block(
+    client: TestClient, db: Session
+) -> None:
+    headers = _headers_for(client, db)
+    document = _import_document(transcript=f"{SECRET_MARKER}body")
+    document["conversation"]["owner_id"] = str(uuid.uuid4())
+
+    response = _import(client, headers, document)
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == INVALID_IMPORT_DOCUMENT
+    assert SECRET_MARKER not in response.text
+    assert _list(client, headers)["count"] == 0
+
+
+def test_import_rejects_top_level_identity_fields(
+    client: TestClient, db: Session
+) -> None:
+    headers = _headers_for(client, db)
+    for field in ("owner_id", "user_id", "owner"):
+        document = _import_document()
+        document[field] = str(uuid.uuid4())
+        response = _import(client, headers, document)
+        assert response.status_code == 422, field
+        assert response.json()["detail"] == INVALID_IMPORT_DOCUMENT
+    assert _list(client, headers)["count"] == 0
+
+
+def test_import_rejects_unsupported_metadata(
+    client: TestClient, db: Session
+) -> None:
+    headers = _headers_for(client, db)
+    document = _import_document()
+    document["conversation"]["tags"] = ["work"]
+
+    response = _import(client, headers, document)
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == INVALID_IMPORT_DOCUMENT
+
+
+def test_import_rejects_missing_fields(client: TestClient, db: Session) -> None:
+    headers = _headers_for(client, db)
+    document = _import_document()
+    del document["exported_at"]
+
+    response = _import(client, headers, document)
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == INVALID_IMPORT_DOCUMENT
+
+
+def test_import_rejects_unknown_format(client: TestClient, db: Session) -> None:
+    headers = _headers_for(client, db)
+    document = _import_document()
+    document["format"] = "conversation-bundle"
+
+    response = _import(client, headers, document)
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == INVALID_IMPORT_DOCUMENT
+
+
+def test_import_rejects_unknown_version(client: TestClient, db: Session) -> None:
+    headers = _headers_for(client, db)
+    document = _import_document()
+    document["version"] = 2
+
+    response = _import(client, headers, document)
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == INVALID_IMPORT_DOCUMENT
+
+
+def test_import_rejects_malformed_json(client: TestClient, db: Session) -> None:
+    headers = _headers_for(client, db)
+
+    response = _import(client, headers, content=f'{{"transcript": "{SECRET_MARKER}'.encode())
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == INVALID_IMPORT_DOCUMENT
+    assert SECRET_MARKER not in response.text
+
+
+def test_import_rejects_empty_body(client: TestClient, db: Session) -> None:
+    headers = _headers_for(client, db)
+
+    response = _import(client, headers, content=b"")
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == INVALID_IMPORT_DOCUMENT
+
+
+def test_import_rejects_over_long_transcript_without_echo(
+    client: TestClient, db: Session
+) -> None:
+    headers = _headers_for(client, db)
+    document = _import_document(
+        transcript=f"{SECRET_MARKER}" + "x" * CONVERSATION_TRANSCRIPT_MAX_LENGTH
+    )
+
+    response = _import(client, headers, document)
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == INVALID_IMPORT_DOCUMENT
+    assert SECRET_MARKER not in response.text
+    assert _list(client, headers)["count"] == 0
+
+
+def test_import_rejects_over_long_title(client: TestClient, db: Session) -> None:
+    headers = _headers_for(client, db)
+    document = _import_document(title="t" * (CONVERSATION_TITLE_MAX_LENGTH + 1))
+
+    response = _import(client, headers, document)
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == INVALID_IMPORT_DOCUMENT
+
+
+def test_import_rejects_oversized_body(client: TestClient, db: Session) -> None:
+    headers = _headers_for(client, db)
+    document = _import_document()
+    document["padding"] = "a" * (MAX_IMPORT_BYTES + 1024)
+
+    response = _import(client, headers, document)
+
+    assert response.status_code == 413
+    assert response.json()["detail"] == TOO_LARGE_IMPORT_DOCUMENT
+    assert _list(client, headers)["count"] == 0
+
+
+def test_import_rejects_invalid_sentiment(client: TestClient, db: Session) -> None:
+    headers = _headers_for(client, db)
+    document = _import_document(
+        triage={
+            "summary": "Summary",
+            "intent": "question",
+            "sentiment": "ecstatic",
+            "next_action": "Reply",
+            "triage_at": "2026-11-20T12:00:00+00:00",
+        }
+    )
+
+    response = _import(client, headers, document)
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == INVALID_IMPORT_DOCUMENT
+
+
+def test_import_rejects_invalid_timestamps(
+    client: TestClient, db: Session
+) -> None:
+    headers = _headers_for(client, db)
+    document = _import_document(created_at="not-a-timestamp")
+
+    response = _import(client, headers, document)
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == INVALID_IMPORT_DOCUMENT
+
+
+def test_import_refuses_another_users_conversation_id(
+    client: TestClient, db: Session
+) -> None:
+    owner_headers = _headers_for(client, db)
+    other_headers = _headers_for(client, db)
+    owned = _create_conversation(client, owner_headers, "Owner chat")
+
+    response = _import(
+        client,
+        other_headers,
+        _import_document(
+            conversation_id=uuid.UUID(owned["id"]),
+            title="Hijacked",
+            transcript="Hijacked body",
+        ),
+    )
+
+    assert response.status_code == 409
+    assert response.json()["detail"] == CONVERSATION_ID_UNAVAILABLE
+    assert "Hijacked" not in response.text
+    assert _detail(client, owner_headers, owned["id"])["title"] == "Owner chat"
+    assert _list(client, other_headers)["count"] == 0
+
+
+def test_import_requires_authentication(client: TestClient) -> None:
+    response = client.post(
+        IMPORT_URL,
+        headers={"Content-Type": "application/json"},
+        content=json.dumps(_import_document()).encode("utf-8"),
+    )
+    assert response.status_code == 401
+
+
+def test_import_creates_no_tags_or_usage_rows(
+    client: TestClient, db: Session
+) -> None:
+    headers = _headers_for(client, db)
+    usage_before = len(_usage_rows(db))
+
+    response = _import(client, headers, _import_document())
+
+    assert response.status_code == 200, response.text
+    assert response.json()["conversation"]["tags"] == []
+    tags = client.get(f"{settings.API_V1_STR}/tags/", headers=headers)
+    assert tags.status_code == 200
+    assert tags.json()["count"] == 0
     db.expire_all()
     assert len(_usage_rows(db)) == usage_before
