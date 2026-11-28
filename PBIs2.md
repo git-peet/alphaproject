@@ -50,6 +50,12 @@ Deliberately not implemented:
 
 Recommended order: **P2-1 → P2-2 → P2-3 → P2-4 → P2-5 → P2-6 → P2-7**.
 
+## Manual localhost smoke — 2026-11-28
+
+After migrating the lab database to `d4b6f2a91c37` and starting the local stack, the user manually
+created a conversation, added a tag, and archived the conversation. At first sight, P2-1 and P2-2
+behaved correctly in the browser. This is an exploratory user check, not a formal acceptance run.
+
 ---
 
 ## P2-1 — Conversation archive / restore
