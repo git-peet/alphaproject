@@ -4,6 +4,7 @@ import uuid
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Query, Response
+from sqlalchemy.orm import selectinload
 from sqlmodel import col, func, select
 
 from app.api.deps import CurrentUser, SessionDep
@@ -14,13 +15,23 @@ from app.models import (
     ConversationPublic,
     ConversationsPublic,
     ConversationSummary,
+    ConversationTagLink,
+    ConversationTagsPublic,
+    ConversationTagsUpdate,
     ConversationTriageFeedbackPublic,
     ConversationTriagePublic,
     ConversationUpdate,
     Message,
+    Tag,
+    TagPublic,
     TriageFeedbackUpdate,
     TriageUsage,
     get_datetime_utc,
+)
+from app.tags import (
+    delete_orphaned_tags,
+    normalize_tag_names,
+    replace_conversation_tags,
 )
 from app.triage import (
     TriageClientDep,
@@ -99,6 +110,20 @@ def _get_owned_conversation(
     return conversation
 
 
+def _sorted_tags(tags: Any) -> list[TagPublic]:
+    """Return tag projections sorted by name."""
+    return sorted(
+        (TagPublic.model_validate(tag) for tag in tags), key=lambda tag: tag.name
+    )
+
+
+def _conversation_summary(conversation: Conversation) -> ConversationSummary:
+    """Build the list projection with tags sorted by name."""
+    return ConversationSummary.model_validate(
+        conversation, update={"tags": _sorted_tags(conversation.tags)}
+    )
+
+
 @router.get("/", response_model=ConversationsPublic)
 def read_conversations(
     session: SessionDep,
@@ -109,15 +134,24 @@ def read_conversations(
         default=None, max_length=CONVERSATION_SEARCH_MAX_LENGTH
     ),
     archived: bool = Query(default=False),
+    tags: list[str] = Query(default=[]),
 ) -> Any:
     """
     Retrieve conversations owned by the current user.
 
     `search` is a bounded, case-insensitive title match. It is never logged.
     `archived` selects the lifecycle slice: false (default) lists only active
-    conversations, true lists only archived ones. The returned `count` is the
-    filtered total for the owner.
+    conversations, true lists only archived ones. `tags` narrows the page to
+    conversations carrying every listed tag; a tag name that can never match
+    yields an empty page. The returned `count` is the filtered total for the
+    owner.
     """
+    try:
+        tag_filters = normalize_tag_names(tags)
+    except ValueError:
+        # An unusable filter value cannot name a stored tag, so nothing matches.
+        return ConversationsPublic(data=[], count=0)
+
     filters = [Conversation.owner_id == current_user.id]
     if archived:
         filters.append(col(Conversation.archived_at).is_not(None))
@@ -126,12 +160,24 @@ def read_conversations(
     term = (search or "").strip()
     if term:
         filters.append(col(Conversation.title).icontains(term, autoescape=True))
+    for name in tag_filters:
+        filters.append(
+            col(Conversation.id).in_(
+                select(ConversationTagLink.conversation_id)
+                .join(Tag, col(Tag.id) == col(ConversationTagLink.tag_id))
+                .where(
+                    Tag.owner_id == current_user.id,
+                    col(Tag.name) == name,
+                )
+            )
+        )
 
     count_statement = select(func.count()).select_from(Conversation).where(*filters)
     count = session.exec(count_statement).one()
 
     statement = (
         select(Conversation)
+        .options(selectinload(Conversation.tags))
         .where(*filters)
         .order_by(col(Conversation.created_at).desc(), col(Conversation.id).desc())
         .offset(skip)
@@ -139,7 +185,7 @@ def read_conversations(
     )
     conversations = session.exec(statement).all()
     return ConversationsPublic(
-        data=[ConversationSummary.model_validate(item) for item in conversations],
+        data=[_conversation_summary(item) for item in conversations],
         count=count,
     )
 
@@ -162,7 +208,9 @@ def read_conversation(
     )
     if conversation.archived_at is not None and not include_archived:
         raise HTTPException(status_code=404, detail="Conversation not found")
-    return conversation
+    return ConversationPublic.model_validate(
+        conversation, update={"tags": _sorted_tags(conversation.tags)}
+    )
 
 
 @router.post("/", response_model=ConversationPublic)
@@ -419,16 +467,53 @@ def clear_triage_feedback(
     return ConversationTriageFeedbackPublic(feedback=None, feedback_at=None)
 
 
+@router.put("/{id}/tags", response_model=ConversationTagsPublic)
+def set_conversation_tags(
+    *,
+    session: SessionDep,
+    current_user: CurrentUser,
+    id: uuid.UUID,
+    tags_in: ConversationTagsUpdate,
+) -> Any:
+    """
+    Replace the tags of a conversation owned by the current user.
+
+    Names are normalized and de-duplicated, at most 8 are kept, and missing
+    names are created as the caller's own tags. Tags this call drops are
+    deleted when they no longer label any conversation. Rejected input never
+    echoes a submitted name.
+    """
+    conversation = _get_owned_conversation(
+        session=session, current_user=current_user, id=id
+    )
+    try:
+        tags = replace_conversation_tags(
+            session=session, conversation=conversation, names=tags_in.tags
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return ConversationTagsPublic(
+        tags=[TagPublic.model_validate(tag) for tag in tags]
+    )
+
+
 @router.delete("/{id}")
 def delete_conversation(
     session: SessionDep, current_user: CurrentUser, id: uuid.UUID
 ) -> Message:
     """
     Delete a conversation owned by the current user.
+
+    Tags that only labelled this conversation are deleted afterwards; tags
+    still used elsewhere are kept.
     """
     conversation = _get_owned_conversation(
         session=session, current_user=current_user, id=id
     )
+    tag_ids = [tag.id for tag in conversation.tags]
     session.delete(conversation)
     session.commit()
+    delete_orphaned_tags(
+        session=session, owner_id=current_user.id, candidate_ids=tag_ids
+    )
     return Message(message="Conversation deleted successfully")

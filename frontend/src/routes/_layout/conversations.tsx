@@ -8,6 +8,7 @@ import { DataTable } from "@/components/Common/DataTable"
 import AddConversation from "@/components/Conversations/AddConversation"
 import ConversationSearch from "@/components/Conversations/ConversationSearch"
 import { columns } from "@/components/Conversations/columns"
+import TagFilter from "@/components/Conversations/TagFilter"
 import PendingConversations from "@/components/Pending/PendingConversations"
 import { Button } from "@/components/ui/button"
 import useAuth from "@/hooks/useAuth"
@@ -29,6 +30,7 @@ function ConversationsTableContent({
   userId,
   search,
   archived,
+  tags,
   page,
   onPrevious,
   onNext,
@@ -36,6 +38,7 @@ function ConversationsTableContent({
   userId: string | null
   search: string
   archived: boolean
+  tags: string[]
   page: number
   onPrevious: () => void
   onNext: () => void
@@ -44,10 +47,16 @@ function ConversationsTableContent({
     queryFn: async () =>
       (
         await ConversationsService.readConversations({
-          query: { skip: page * PAGE_SIZE, limit: PAGE_SIZE, search, archived },
+          query: {
+            skip: page * PAGE_SIZE,
+            limit: PAGE_SIZE,
+            search,
+            archived,
+            tags,
+          },
         })
       ).data,
-    queryKey: ["conversations", userId, { search, page, archived }],
+    queryKey: ["conversations", userId, { search, page, archived, tags }],
   })
 
   const firstRow = conversations.count === 0 ? 0 : page * PAGE_SIZE + 1
@@ -65,16 +74,20 @@ function ConversationsTableContent({
           <h3 className="text-lg font-semibold">
             {search
               ? "No conversations match your search"
-              : archived
-                ? "No archived conversations"
-                : "You don't have any conversations yet"}
+              : tags.length > 0
+                ? "No conversations carry all of these tags"
+                : archived
+                  ? "No archived conversations"
+                  : "You don't have any conversations yet"}
           </h3>
           <p className="text-muted-foreground">
             {search
               ? "Try a different title"
-              : archived
-                ? "Archive a conversation to hide it from the active list"
-                : "Add a transcript to get started with triage"}
+              : tags.length > 0
+                ? "Clear a tag or choose a different combination"
+                : archived
+                  ? "Archive a conversation to hide it from the active list"
+                  : "Add a transcript to get started with triage"}
           </p>
         </div>
       ) : (
@@ -118,6 +131,7 @@ function ConversationsTable({
   userId,
   search,
   archived,
+  tags,
   page,
   onPrevious,
   onNext,
@@ -125,6 +139,7 @@ function ConversationsTable({
   userId: string | null
   search: string
   archived: boolean
+  tags: string[]
   page: number
   onPrevious: () => void
   onNext: () => void
@@ -135,6 +150,7 @@ function ConversationsTable({
         userId={userId}
         search={search}
         archived={archived}
+        tags={tags}
         page={page}
         onPrevious={onPrevious}
         onNext={onNext}
@@ -150,6 +166,7 @@ function Conversations() {
   const [search, setSearch] = useState("")
   const [page, setPage] = useState(0)
   const [archived, setArchived] = useState(false)
+  const [tags, setTags] = useState<string[]>([])
 
   // The detail route is nested under this one, so hand rendering to it when it
   // matches instead of showing the list above the detail view.
@@ -164,6 +181,11 @@ function Conversations() {
 
   const applyArchived = (showArchived: boolean) => {
     setArchived(showArchived)
+    setPage(0)
+  }
+
+  const applyTags = (names: string[]) => {
+    setTags(names)
     setPage(0)
   }
 
@@ -182,7 +204,7 @@ function Conversations() {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <ConversationSearch appliedQuery={search} onSearch={applySearch} />
         <fieldset className="m-0 flex items-center gap-2 border-0 p-0">
-          <legend className="sr-only">Conversation lifecycle filter</legend>
+          <legend className="sr-only">Conversation lifecycle filter</legend>{" "}
           <Button
             variant={archived ? "outline" : "default"}
             size="sm"
@@ -202,10 +224,13 @@ function Conversations() {
         </fieldset>
       </div>
 
+      <TagFilter selected={tags} onChange={applyTags} />
+
       <ConversationsTable
         userId={userId}
         search={search}
         archived={archived}
+        tags={tags}
         page={page}
         onPrevious={() => setPage((current) => Math.max(current - 1, 0))}
         onNext={() => setPage((current) => current + 1)}

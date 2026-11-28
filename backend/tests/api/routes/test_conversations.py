@@ -198,17 +198,31 @@ def _list(
     archived: bool | None = None,
     skip: int = 0,
     limit: int = 100,
+    tags: list[str] | None = None,
 ) -> dict:
     params: dict[str, object] = {"skip": skip, "limit": limit}
     if search is not None:
         params["search"] = search
     if archived is not None:
         params["archived"] = archived
+    if tags is not None:
+        params["tags"] = tags
     response = client.get(
         f"{settings.API_V1_STR}/conversations/", headers=headers, params=params
     )
     assert response.status_code == 200, response.text
     return response.json()
+
+
+def _tag_conversation(
+    client: TestClient, headers: dict[str, str], conversation_id: str, names: list[str]
+) -> None:
+    response = client.put(
+        f"{settings.API_V1_STR}/conversations/{conversation_id}/tags",
+        headers=headers,
+        json={"tags": names},
+    )
+    assert response.status_code == 200, response.text
 
 
 def test_search_matches_owner_titles_case_insensitively(
@@ -290,6 +304,117 @@ def test_search_is_scoped_to_the_owner(client: TestClient, db: Session) -> None:
         item["title"] for item in _list(client, owner_headers)["data"]
     ]
     assert all("Unrelated" not in title for title in owner_titles)
+
+
+def test_tag_filter_matches_a_single_tag(
+    client: TestClient, db: Session
+) -> None:
+    headers = _headers_for(client, db)
+    tagged = _create_conversation(client, headers, "Tagged chat")
+    _create_conversation(client, headers, "Untagged chat")
+    _tag_conversation(client, headers, tagged["id"], ["Work"])
+
+    filtered = _list(client, headers, tags=["work"])
+    assert filtered["count"] == 1
+    assert filtered["data"][0]["title"] == "Tagged chat"
+    assert [tag["name"] for tag in filtered["data"][0]["tags"]] == ["work"]
+
+    everything = _list(client, headers)
+    assert everything["count"] == 2
+
+
+def test_tag_filter_requires_every_listed_tag(
+    client: TestClient, db: Session
+) -> None:
+    headers = _headers_for(client, db)
+    both = _create_conversation(client, headers, "Both tags")
+    only_work = _create_conversation(client, headers, "Only work")
+    _tag_conversation(client, headers, both["id"], ["work", "urgent"])
+    _tag_conversation(client, headers, only_work["id"], ["work"])
+
+    filtered = _list(client, headers, tags=["work", "urgent"])
+    assert filtered["count"] == 1
+    assert filtered["data"][0]["title"] == "Both tags"
+
+    single = _list(client, headers, tags=["work"])
+    assert single["count"] == 2
+
+
+def test_tag_filter_normalizes_duplicates_and_unknown_names(
+    client: TestClient, db: Session
+) -> None:
+    headers = _headers_for(client, db)
+    tagged = _create_conversation(client, headers, "Normalized")
+    _tag_conversation(client, headers, tagged["id"], ["work"])
+
+    duplicated = _list(client, headers, tags=["WORK", " work "])
+    assert duplicated["count"] == 1
+
+    unknown = _list(client, headers, tags=["missing"])
+    assert unknown == {"data": [], "count": 0}
+
+    unusable = _list(client, headers, tags=["a" * 40])
+    assert unusable == {"data": [], "count": 0}
+
+
+def test_tag_filter_is_scoped_to_the_owner(
+    client: TestClient, db: Session
+) -> None:
+    owner_headers = _headers_for(client, db)
+    other_headers = _headers_for(client, db)
+    mine = _create_conversation(client, owner_headers, "Mine")
+    _tag_conversation(client, owner_headers, mine["id"], ["shared"])
+    theirs = _create_conversation(client, other_headers, "Theirs")
+    _tag_conversation(client, other_headers, theirs["id"], ["shared"])
+
+    owner_result = _list(client, owner_headers, tags=["shared"])
+    assert owner_result["count"] == 1
+    assert owner_result["data"][0]["title"] == "Mine"
+
+
+def test_tag_filter_composes_with_search_and_archive(
+    client: TestClient, db: Session
+) -> None:
+    headers = _headers_for(client, db)
+    matching = _create_conversation(client, headers, "Invoice alpha")
+    wrong_title = _create_conversation(client, headers, "Shipping alpha")
+    _tag_conversation(client, headers, matching["id"], ["work"])
+    _tag_conversation(client, headers, wrong_title["id"], ["work"])
+
+    combined = _list(client, headers, tags=["work"], search="invoice")
+    assert combined["count"] == 1
+    assert combined["data"][0]["title"] == "Invoice alpha"
+
+    response = client.post(
+        f"{settings.API_V1_STR}/conversations/{matching['id']}/archive",
+        headers=headers,
+    )
+    assert response.status_code == 200
+
+    active = _list(client, headers, tags=["work"])
+    assert active["count"] == 1
+    assert active["data"][0]["title"] == "Shipping alpha"
+
+    archived = _list(client, headers, tags=["work"], archived=True)
+    assert archived["count"] == 1
+    assert archived["data"][0]["title"] == "Invoice alpha"
+
+
+def test_tag_filter_keeps_the_filtered_pagination_count(
+    client: TestClient, db: Session
+) -> None:
+    headers = _headers_for(client, db)
+    tagged_ids = []
+    for index in range(3):
+        conversation = _create_conversation(client, headers, f"Tagged {index}")
+        _tag_conversation(client, headers, conversation["id"], ["work"])
+        tagged_ids.append(conversation["id"])
+    _create_conversation(client, headers, "Untagged")
+
+    page = _list(client, headers, tags=["work"], skip=0, limit=2)
+    assert page["count"] == 3
+    assert len(page["data"]) == 2
+    assert {item["id"] for item in page["data"]}.issubset(set(tagged_ids))
 
 
 def test_pagination_slices_with_filtered_count(

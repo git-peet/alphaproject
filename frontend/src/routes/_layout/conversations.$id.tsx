@@ -5,6 +5,7 @@ import { Suspense } from "react"
 
 import { ConversationsService } from "@/client"
 import ArchiveConversation from "@/components/Conversations/ArchiveConversation"
+import ConversationTags from "@/components/Conversations/ConversationTags"
 import DeleteConversation from "@/components/Conversations/DeleteConversation"
 import ExportConversation from "@/components/Conversations/ExportConversation"
 import TriageSection from "@/components/Conversations/TriageSection"
@@ -90,6 +91,22 @@ function ConversationDetailContent({
           />
         </div>
       </div>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Tags</CardTitle>
+          <CardDescription>
+            Up to 8 tags, each up to 32 characters
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <ConversationTags
+            id={conversation.id}
+            userId={userId}
+            tags={conversation.tags ?? []}
+          />
+        </CardContent>
+      </Card>
 
       <Card>
         <CardHeader>

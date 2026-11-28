@@ -4,7 +4,7 @@ from enum import StrEnum
 from typing import Annotated
 
 from pydantic import EmailStr, StringConstraints
-from sqlalchemy import String
+from sqlalchemy import String, UniqueConstraint
 from sqlmodel import Field, Relationship, SQLModel
 
 
@@ -59,6 +59,7 @@ class User(UserBase, table=True):
     conversations: list[Conversation] = Relationship(
         back_populates="owner", cascade_delete=True
     )
+    tags: list[Tag] = Relationship(back_populates="owner", cascade_delete=True)
 
 
 # Properties to return via API, id is always required
@@ -124,6 +125,9 @@ class ItemsPublic(SQLModel):
 CONVERSATION_TITLE_MAX_LENGTH = 255
 CONVERSATION_TRANSCRIPT_MAX_LENGTH = 20_000
 
+TAG_NAME_MAX_LENGTH = 32
+MAX_TAGS_PER_CONVERSATION = 8
+
 TRIAGE_SUMMARY_MAX_LENGTH = 1000
 TRIAGE_INTENT_MAX_LENGTH = 64
 TRIAGE_NEXT_ACTION_MAX_LENGTH = 500
@@ -151,6 +155,19 @@ class TriageFeedback(StrEnum):
 
 
 TRIAGE_FEEDBACK_MAX_LENGTH = 16
+
+
+# Association table for the owner-scoped tag relationship. Both foreign keys
+# cascade, so removing a conversation or a tag never leaves a dangling link.
+class ConversationTagLink(SQLModel, table=True):
+    __tablename__ = "conversation_tag"
+
+    conversation_id: uuid.UUID = Field(
+        foreign_key="conversation.id", primary_key=True, ondelete="CASCADE"
+    )
+    tag_id: uuid.UUID = Field(
+        foreign_key="tag.id", primary_key=True, ondelete="CASCADE"
+    )
 
 
 # Shared properties
@@ -193,6 +210,7 @@ class Conversation(ConversationBase, table=True):
         foreign_key="user.id", nullable=False, ondelete="CASCADE"
     )
     owner: User | None = Relationship(back_populates="conversations")
+    tags: list[Tag] = Relationship(link_model=ConversationTagLink)
     triage_summary: str | None = Field(
         default=None,
         max_length=TRIAGE_SUMMARY_MAX_LENGTH,
@@ -220,6 +238,59 @@ class Conversation(ConversationBase, table=True):
     triage_feedback_at: datetime | None = Field(default=None)
 
 
+# An owner-scoped label. Names are unique per owner, never shared across
+# accounts, and stored normalized (trimmed, collapsed whitespace, lowercase).
+class Tag(SQLModel, table=True):
+    __tablename__ = "tag"
+    __table_args__ = (
+        UniqueConstraint("owner_id", "name", name="uq_tag_owner_name"),
+    )
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    name: str = Field(
+        max_length=TAG_NAME_MAX_LENGTH,
+        sa_type=String(TAG_NAME_MAX_LENGTH),
+        index=True,
+    )
+    owner_id: uuid.UUID = Field(
+        foreign_key="user.id", nullable=False, ondelete="CASCADE", index=True
+    )
+    created_at: datetime | None = Field(default_factory=get_datetime_utc)
+    owner: User | None = Relationship(back_populates="tags")
+
+
+class TagPublic(SQLModel):
+    id: uuid.UUID
+    name: str
+
+
+class TagSummary(TagPublic):
+    conversation_count: int
+
+
+class TagsPublic(SQLModel):
+    data: list[TagSummary]
+    count: int
+
+
+class TagCreate(SQLModel):
+    # No Pydantic constraints on purpose: the route normalizes and validates,
+    # so a rejected name is never echoed back in a 422 body.
+    name: str
+
+
+class TagUpdate(SQLModel):
+    name: str
+
+
+class ConversationTagsUpdate(SQLModel):
+    tags: list[str] = Field(default_factory=list)
+
+
+class ConversationTagsPublic(SQLModel):
+    tags: list[TagPublic]
+
+
 # List projection, deliberately without the transcript
 class ConversationSummary(SQLModel):
     id: uuid.UUID
@@ -228,6 +299,7 @@ class ConversationSummary(SQLModel):
     created_at: datetime | None = None
     updated_at: datetime | None = None
     archived_at: datetime | None = None
+    tags: list[TagPublic] = Field(default_factory=list)
 
 
 # Properties to return via API, id is always required
@@ -237,6 +309,7 @@ class ConversationPublic(ConversationBase):
     created_at: datetime | None = None
     updated_at: datetime | None = None
     archived_at: datetime | None = None
+    tags: list[TagPublic] = Field(default_factory=list)
     triage_summary: str | None = None
     triage_intent: str | None = None
     triage_sentiment: TriageSentiment | None = None

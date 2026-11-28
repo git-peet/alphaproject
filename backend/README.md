@@ -136,6 +136,16 @@ If you don't want to start with the default models and want to remove them / mod
 
 Archived conversations are hidden by default. `GET /api/v1/conversations/` returns only active conversations unless `archived=true` is passed, and `GET /api/v1/conversations/{id}` returns 404 unless `include_archived=true` is passed. Ownership rules are unchanged (403 for a non-owner, including superusers, and 404 for an unknown id), and `POST /{id}/triage` returns 409 `Conversation is archived` until the conversation is restored. Update, delete, export, and triage feedback remain available, so an archived conversation can still be exported or permanently deleted.
 
+## Conversation Tags
+
+Tags are owner-scoped labels on conversations. `POST /api/v1/tags/` creates one, `GET /api/v1/tags/` lists the caller's tags alphabetically with a `conversation_count`, `PUT /api/v1/tags/{id}` renames one, and `DELETE /api/v1/tags/{id}` removes it together with its conversation links. A non-owner receives 403 (including superusers) and an unknown id receives 404, so tags are never shared across accounts; the same name in two accounts is a different tag.
+
+Names are normalized before storage: surrounding whitespace is trimmed, internal whitespace runs collapse to one space, and the name is lowercased. A normalized name must be 1-32 characters and must not contain control characters. A duplicate normalized name for the same owner is refused with 409. Rejections return a fixed message and never echo the submitted value.
+
+`PUT /api/v1/conversations/{id}/tags` with a `{"tags": [...]}` body replaces the whole set for one owned conversation. Names are normalized and de-duplicated, at most 8 are accepted (a 9th distinct name rejects the request with 422), and missing names are created as the caller's own tags. Tags dropped by this call are deleted once they label no conversation. A tag created through `POST /api/v1/tags/` that is not attached to anything survives, because cleanup only considers tags detached by the current operation; deleting a conversation likewise deletes only the tags it orphaned.
+
+`GET /api/v1/conversations/?tags=work&tags=urgent` filters the owner's list to conversations carrying **all** listed tags, and composes with `search`, `archived`, `skip`, and `limit` (the returned `count` stays the filtered total). Filter values use the same normalization; a value that cannot name a stored tag simply matches nothing. Conversation list and detail responses expose `tags` sorted by name.
+
 ## Email Templates
 
 The email templates are written with [React Email](https://react.email) in `./packages/react-email/`. The `emails` directory holds one component per email and the `ui` directory holds the shared components (layout, heading, button, link, callout).

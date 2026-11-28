@@ -626,3 +626,132 @@ test.describe("Conversation archive and restore", () => {
     ).toBeVisible()
   })
 })
+
+const randomTagName = () => `tag ${Math.random().toString(36).substring(2, 8)}`
+
+test.describe("Conversation tags", () => {
+  test.use({ storageState: { cookies: [], origins: [] } })
+
+  const apiBase = () => process.env.VITE_API_URL ?? ""
+
+  const seedTaggedConversation = async (
+    request: import("@playwright/test").APIRequestContext,
+    email: string,
+    password: string,
+    title: string,
+    tags: string[],
+  ): Promise<{ id: string; token: string }> => {
+    const tokenResponse = await request.post(
+      `${apiBase()}/api/v1/login/access-token`,
+      { form: { username: email, password } },
+    )
+    expect(tokenResponse.ok()).toBeTruthy()
+    const { access_token } = await tokenResponse.json()
+    const created = await request.post(`${apiBase()}/api/v1/conversations/`, {
+      headers: { Authorization: `Bearer ${access_token}` },
+      data: { title, transcript: "Tagged transcript" },
+    })
+    expect(created.ok()).toBeTruthy()
+    const body = await created.json()
+    if (tags.length > 0) {
+      const tagged = await request.put(
+        `${apiBase()}/api/v1/conversations/${body.id}/tags`,
+        {
+          headers: { Authorization: `Bearer ${access_token}` },
+          data: { tags },
+        },
+      )
+      expect(tagged.ok()).toBeTruthy()
+    }
+    return { id: body.id as string, token: access_token as string }
+  }
+
+  test("Add and remove a tag, then filter the list by it", async ({
+    page,
+    request,
+  }) => {
+    const email = randomEmail()
+    const password = randomPassword()
+    const taggedTitle = randomConversationTitle()
+    const otherTitle = randomConversationTitle()
+    const tag = randomTagName()
+    await createUser({ email, password })
+    const seeded = await seedTaggedConversation(
+      request,
+      email,
+      password,
+      taggedTitle,
+      [],
+    )
+    await seedTaggedConversation(request, email, password, otherTitle, [])
+    await logInUser(page, email, password)
+    await page.goto(`/conversations/${seeded.id}`)
+
+    await expect(page.getByText("No tags yet")).toBeVisible()
+    await page.getByLabel("Add a tag").fill(tag)
+    await page.getByRole("button", { name: "Add", exact: true }).click()
+    await expect(page.getByText(tag, { exact: true })).toBeVisible()
+
+    await page.goto("/conversations")
+    await expect(page.getByText(taggedTitle)).toBeVisible()
+    await expect(page.getByText(otherTitle)).toBeVisible()
+
+    await page.getByRole("button", { name: `Filter by tag ${tag}` }).click()
+    await expect(page.getByText(taggedTitle)).toBeVisible()
+    await expect(page.getByText(otherTitle)).toHaveCount(0)
+
+    await page.goto(`/conversations/${seeded.id}`)
+    await page.getByRole("button", { name: `Remove tag ${tag}` }).click()
+    await expect(page.getByText("No tags yet")).toBeVisible()
+
+    await page.goto("/conversations")
+    await expect(
+      page.getByRole("button", { name: `Filter by tag ${tag}` }),
+    ).toHaveCount(0)
+    await expect(page.getByText(taggedTitle)).toBeVisible()
+    await expect(page.getByText(otherTitle)).toBeVisible()
+  })
+
+  test("Two selected tags narrow the list to conversations carrying both", async ({
+    page,
+    request,
+  }) => {
+    const email = randomEmail()
+    const password = randomPassword()
+    const workTag = randomTagName()
+    const urgentTag = randomTagName()
+    const bothTitle = randomConversationTitle()
+    const workOnlyTitle = randomConversationTitle()
+    const urgentOnlyTitle = randomConversationTitle()
+    await createUser({ email, password })
+    await seedTaggedConversation(request, email, password, bothTitle, [
+      workTag,
+      urgentTag,
+    ])
+    await seedTaggedConversation(request, email, password, workOnlyTitle, [
+      workTag,
+    ])
+    await seedTaggedConversation(request, email, password, urgentOnlyTitle, [
+      urgentTag,
+    ])
+    await logInUser(page, email, password)
+    await page.goto("/conversations")
+
+    await page.getByRole("button", { name: `Filter by tag ${workTag}` }).click()
+    await expect(page.getByText(bothTitle)).toBeVisible()
+    await expect(page.getByText(workOnlyTitle)).toBeVisible()
+    await expect(page.getByText(urgentOnlyTitle)).toHaveCount(0)
+
+    await page
+      .getByRole("button", { name: `Filter by tag ${urgentTag}` })
+      .click()
+    await expect(page.getByText(bothTitle)).toBeVisible()
+    await expect(page.getByText(workOnlyTitle)).toHaveCount(0)
+    await expect(page.getByText(urgentOnlyTitle)).toHaveCount(0)
+
+    await page.getByRole("button", { name: "All tags", exact: true }).click()
+    await expect(page.getByText(bothTitle)).toBeVisible()
+    await expect(page.getByText(workOnlyTitle)).toBeVisible()
+    await expect(page.getByText(urgentOnlyTitle)).toBeVisible()
+  })
+})

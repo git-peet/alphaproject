@@ -2,7 +2,7 @@
 
 import { type Client, type Options as Options2, type TDataShape, urlSearchParamsBodySerializer } from './client';
 import { client } from './client.gen';
-import type { conversationsArchiveConversationData, conversationsArchiveConversationErrors, conversationsArchiveConversationResponses, conversationsClearTriageFeedbackData, conversationsClearTriageFeedbackErrors, conversationsClearTriageFeedbackResponses, conversationsCreateConversationData, conversationsCreateConversationErrors, conversationsCreateConversationResponses, conversationsDeleteConversationData, conversationsDeleteConversationErrors, conversationsDeleteConversationResponses, conversationsExportConversationData, conversationsExportConversationErrors, conversationsExportConversationResponses, conversationsReadConversationData, conversationsReadConversationErrors, conversationsReadConversationResponses, conversationsReadConversationsData, conversationsReadConversationsErrors, conversationsReadConversationsResponses, conversationsRestoreConversationData, conversationsRestoreConversationErrors, conversationsRestoreConversationResponses, conversationsSetTriageFeedbackData, conversationsSetTriageFeedbackErrors, conversationsSetTriageFeedbackResponses, conversationsTriageConversationData, conversationsTriageConversationErrors, conversationsTriageConversationResponses, conversationsUpdateConversationData, conversationsUpdateConversationErrors, conversationsUpdateConversationResponses, itemsCreateItemData, itemsCreateItemErrors, itemsCreateItemResponses, itemsDeleteItemData, itemsDeleteItemErrors, itemsDeleteItemResponses, itemsReadItemData, itemsReadItemErrors, itemsReadItemResponses, itemsReadItemsData, itemsReadItemsErrors, itemsReadItemsResponses, itemsUpdateItemData, itemsUpdateItemErrors, itemsUpdateItemResponses, loginLoginAccessTokenData, loginLoginAccessTokenErrors, loginLoginAccessTokenResponses, loginRecoverPasswordData, loginRecoverPasswordErrors, loginRecoverPasswordHtmlContentData, loginRecoverPasswordHtmlContentErrors, loginRecoverPasswordHtmlContentResponses, loginRecoverPasswordResponses, loginResetPasswordData, loginResetPasswordErrors, loginResetPasswordResponses, loginTestTokenData, loginTestTokenResponses, privateCreateUserData, privateCreateUserErrors, privateCreateUserResponses, triageUsageReadTriageUsageData, triageUsageReadTriageUsageResponses, usersCreateUserData, usersCreateUserErrors, usersCreateUserResponses, usersDeleteUserData, usersDeleteUserErrors, usersDeleteUserMeData, usersDeleteUserMeResponses, usersDeleteUserResponses, usersReadUserByIdData, usersReadUserByIdErrors, usersReadUserByIdResponses, usersReadUserMeData, usersReadUserMeResponses, usersReadUsersData, usersReadUsersErrors, usersReadUsersResponses, usersRegisterUserData, usersRegisterUserErrors, usersRegisterUserResponses, usersUpdatePasswordMeData, usersUpdatePasswordMeErrors, usersUpdatePasswordMeResponses, usersUpdateUserData, usersUpdateUserErrors, usersUpdateUserMeData, usersUpdateUserMeErrors, usersUpdateUserMeResponses, usersUpdateUserResponses, utilsHealthCheckData, utilsHealthCheckResponses, utilsTestEmailData, utilsTestEmailErrors, utilsTestEmailResponses } from './types.gen';
+import type { conversationsArchiveConversationData, conversationsArchiveConversationErrors, conversationsArchiveConversationResponses, conversationsClearTriageFeedbackData, conversationsClearTriageFeedbackErrors, conversationsClearTriageFeedbackResponses, conversationsCreateConversationData, conversationsCreateConversationErrors, conversationsCreateConversationResponses, conversationsDeleteConversationData, conversationsDeleteConversationErrors, conversationsDeleteConversationResponses, conversationsExportConversationData, conversationsExportConversationErrors, conversationsExportConversationResponses, conversationsReadConversationData, conversationsReadConversationErrors, conversationsReadConversationResponses, conversationsReadConversationsData, conversationsReadConversationsErrors, conversationsReadConversationsResponses, conversationsRestoreConversationData, conversationsRestoreConversationErrors, conversationsRestoreConversationResponses, conversationsSetConversationTagsData, conversationsSetConversationTagsErrors, conversationsSetConversationTagsResponses, conversationsSetTriageFeedbackData, conversationsSetTriageFeedbackErrors, conversationsSetTriageFeedbackResponses, conversationsTriageConversationData, conversationsTriageConversationErrors, conversationsTriageConversationResponses, conversationsUpdateConversationData, conversationsUpdateConversationErrors, conversationsUpdateConversationResponses, itemsCreateItemData, itemsCreateItemErrors, itemsCreateItemResponses, itemsDeleteItemData, itemsDeleteItemErrors, itemsDeleteItemResponses, itemsReadItemData, itemsReadItemErrors, itemsReadItemResponses, itemsReadItemsData, itemsReadItemsErrors, itemsReadItemsResponses, itemsUpdateItemData, itemsUpdateItemErrors, itemsUpdateItemResponses, loginLoginAccessTokenData, loginLoginAccessTokenErrors, loginLoginAccessTokenResponses, loginRecoverPasswordData, loginRecoverPasswordErrors, loginRecoverPasswordHtmlContentData, loginRecoverPasswordHtmlContentErrors, loginRecoverPasswordHtmlContentResponses, loginRecoverPasswordResponses, loginResetPasswordData, loginResetPasswordErrors, loginResetPasswordResponses, loginTestTokenData, loginTestTokenResponses, privateCreateUserData, privateCreateUserErrors, privateCreateUserResponses, tagsCreateTagData, tagsCreateTagErrors, tagsCreateTagResponses, tagsDeleteTagData, tagsDeleteTagErrors, tagsDeleteTagResponses, tagsReadTagsData, tagsReadTagsResponses, tagsUpdateTagData, tagsUpdateTagErrors, tagsUpdateTagResponses, triageUsageReadTriageUsageData, triageUsageReadTriageUsageResponses, usersCreateUserData, usersCreateUserErrors, usersCreateUserResponses, usersDeleteUserData, usersDeleteUserErrors, usersDeleteUserMeData, usersDeleteUserMeResponses, usersDeleteUserResponses, usersReadUserByIdData, usersReadUserByIdErrors, usersReadUserByIdResponses, usersReadUserMeData, usersReadUserMeResponses, usersReadUsersData, usersReadUsersErrors, usersReadUsersResponses, usersRegisterUserData, usersRegisterUserErrors, usersRegisterUserResponses, usersUpdatePasswordMeData, usersUpdatePasswordMeErrors, usersUpdatePasswordMeResponses, usersUpdateUserData, usersUpdateUserErrors, usersUpdateUserMeData, usersUpdateUserMeErrors, usersUpdateUserMeResponses, usersUpdateUserResponses, utilsHealthCheckData, utilsHealthCheckResponses, utilsTestEmailData, utilsTestEmailErrors, utilsTestEmailResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -372,8 +372,10 @@ export class ConversationsService {
      *
      * `search` is a bounded, case-insensitive title match. It is never logged.
      * `archived` selects the lifecycle slice: false (default) lists only active
-     * conversations, true lists only archived ones. The returned `count` is the
-     * filtered total for the owner.
+     * conversations, true lists only archived ones. `tags` narrows the page to
+     * conversations carrying every listed tag; a tag name that can never match
+     * yields an empty page. The returned `count` is the filtered total for the
+     * owner.
      */
     public static readConversations<ThrowOnError extends boolean = true>(options?: Options<conversationsReadConversationsData, ThrowOnError>) {
         return (options?.client ?? client).get<conversationsReadConversationsResponses, conversationsReadConversationsErrors, ThrowOnError>({
@@ -406,6 +408,9 @@ export class ConversationsService {
      * Delete Conversation
      *
      * Delete a conversation owned by the current user.
+     *
+     * Tags that only labelled this conversation are deleted afterwards; tags
+     * still used elsewhere are kept.
      */
     public static deleteConversation<ThrowOnError extends boolean = true>(options: Options<conversationsDeleteConversationData, ThrowOnError>) {
         return (options.client ?? client).delete<conversationsDeleteConversationResponses, conversationsDeleteConversationErrors, ThrowOnError>({
@@ -544,6 +549,106 @@ export class ConversationsService {
             responseType: 'json',
             security: [{ scheme: 'bearer', type: 'http' }],
             url: '/api/v1/conversations/{id}/triage/feedback',
+            ...options,
+            headers: {
+                'Content-Type': 'application/json',
+                ...options.headers
+            }
+        });
+    }
+
+    /**
+     * Set Conversation Tags
+     *
+     * Replace the tags of a conversation owned by the current user.
+     *
+     * Names are normalized and de-duplicated, at most 8 are kept, and missing
+     * names are created as the caller's own tags. Tags this call drops are
+     * deleted when they no longer label any conversation. Rejected input never
+     * echoes a submitted name.
+     */
+    public static setConversationTags<ThrowOnError extends boolean = true>(options: Options<conversationsSetConversationTagsData, ThrowOnError>) {
+        return (options.client ?? client).put<conversationsSetConversationTagsResponses, conversationsSetConversationTagsErrors, ThrowOnError>({
+            responseType: 'json',
+            security: [{ scheme: 'bearer', type: 'http' }],
+            url: '/api/v1/conversations/{id}/tags',
+            ...options,
+            headers: {
+                'Content-Type': 'application/json',
+                ...options.headers
+            }
+        });
+    }
+}
+
+export class TagsService {
+    /**
+     * Read Tags
+     *
+     * List the current user's tags alphabetically with conversation counts.
+     *
+     * Only the caller's own tags are returned; the same name in another account
+     * is a different tag.
+     */
+    public static readTags<ThrowOnError extends boolean = true>(options?: Options<tagsReadTagsData, ThrowOnError>) {
+        return (options?.client ?? client).get<tagsReadTagsResponses, unknown, ThrowOnError>({
+            responseType: 'json',
+            security: [{ scheme: 'bearer', type: 'http' }],
+            url: '/api/v1/tags/',
+            ...options
+        });
+    }
+
+    /**
+     * Create Tag
+     *
+     * Create an owner-scoped tag. Repeating an existing name is refused.
+     *
+     * The name is normalized before storage; a rejected name is never echoed.
+     */
+    public static createTag<ThrowOnError extends boolean = true>(options: Options<tagsCreateTagData, ThrowOnError>) {
+        return (options.client ?? client).post<tagsCreateTagResponses, tagsCreateTagErrors, ThrowOnError>({
+            responseType: 'json',
+            security: [{ scheme: 'bearer', type: 'http' }],
+            url: '/api/v1/tags/',
+            ...options,
+            headers: {
+                'Content-Type': 'application/json',
+                ...options.headers
+            }
+        });
+    }
+
+    /**
+     * Delete Tag
+     *
+     * Delete a tag owned by the current user.
+     *
+     * The tag's conversation links are removed by the database cascade; the
+     * conversations themselves are untouched.
+     */
+    public static deleteTag<ThrowOnError extends boolean = true>(options: Options<tagsDeleteTagData, ThrowOnError>) {
+        return (options.client ?? client).delete<tagsDeleteTagResponses, tagsDeleteTagErrors, ThrowOnError>({
+            responseType: 'json',
+            security: [{ scheme: 'bearer', type: 'http' }],
+            url: '/api/v1/tags/{id}',
+            ...options
+        });
+    }
+
+    /**
+     * Update Tag
+     *
+     * Rename a tag owned by the current user.
+     *
+     * Renaming keeps the tag's conversation links and refuses a name that already
+     * belongs to another of the caller's tags.
+     */
+    public static updateTag<ThrowOnError extends boolean = true>(options: Options<tagsUpdateTagData, ThrowOnError>) {
+        return (options.client ?? client).put<tagsUpdateTagResponses, tagsUpdateTagErrors, ThrowOnError>({
+            responseType: 'json',
+            security: [{ scheme: 'bearer', type: 'http' }],
+            url: '/api/v1/tags/{id}',
             ...options,
             headers: {
                 'Content-Type': 'application/json',

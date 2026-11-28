@@ -20,10 +20,21 @@ export const columns: ColumnDef<DataTableFeatures, ConversationSummary>[] = [
     accessorKey: "title",
     header: "Title",
     cell: ({ row }) => (
-      <span className="flex items-center gap-2 font-medium">
-        {row.original.title}
-        {row.original.archived_at ? (
-          <Badge variant="secondary">Archived</Badge>
+      <span className="flex flex-col gap-1">
+        <span className="flex items-center gap-2 font-medium">
+          {row.original.title}
+          {row.original.archived_at ? (
+            <Badge variant="secondary">Archived</Badge>
+          ) : null}
+        </span>
+        {row.original.tags?.length ? (
+          <span className="flex flex-wrap items-center gap-1">
+            {row.original.tags.map((tag) => (
+              <Badge key={tag.id} variant="outline" className="font-normal">
+                {tag.name}
+              </Badge>
+            ))}
+          </span>
         ) : null}
       </span>
     ),

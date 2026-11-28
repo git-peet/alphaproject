@@ -85,6 +85,10 @@ export type ConversationPublic = {
      */
     archived_at?: string | null;
     /**
+     * Tags
+     */
+    tags?: Array<TagPublic>;
+    /**
      * Triage Summary
      */
     triage_summary?: string | null;
@@ -136,6 +140,30 @@ export type ConversationSummary = {
      * Archived At
      */
     archived_at?: string | null;
+    /**
+     * Tags
+     */
+    tags?: Array<TagPublic>;
+};
+
+/**
+ * ConversationTagsPublic
+ */
+export type ConversationTagsPublic = {
+    /**
+     * Tags
+     */
+    tags: Array<TagPublic>;
+};
+
+/**
+ * ConversationTagsUpdate
+ */
+export type ConversationTagsUpdate = {
+    /**
+     * Tags
+     */
+    tags?: Array<string>;
 };
 
 /**
@@ -330,6 +358,72 @@ export type PrivateUserCreate = {
      * Is Verified
      */
     is_verified?: boolean;
+};
+
+/**
+ * TagCreate
+ */
+export type TagCreate = {
+    /**
+     * Name
+     */
+    name: string;
+};
+
+/**
+ * TagPublic
+ */
+export type TagPublic = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Name
+     */
+    name: string;
+};
+
+/**
+ * TagSummary
+ */
+export type TagSummary = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Name
+     */
+    name: string;
+    /**
+     * Conversation Count
+     */
+    conversation_count: number;
+};
+
+/**
+ * TagUpdate
+ */
+export type TagUpdate = {
+    /**
+     * Name
+     */
+    name: string;
+};
+
+/**
+ * TagsPublic
+ */
+export type TagsPublic = {
+    /**
+     * Data
+     */
+    data: Array<TagSummary>;
+    /**
+     * Count
+     */
+    count: number;
 };
 
 /**
@@ -1190,6 +1284,10 @@ export type conversationsReadConversationsData = {
          * Archived
          */
         archived?: boolean;
+        /**
+         * Tags
+         */
+        tags?: Array<string>;
     };
     url: '/api/v1/conversations/';
 };
@@ -1509,6 +1607,137 @@ export type conversationsSetTriageFeedbackResponses = {
 };
 
 export type conversationsSetTriageFeedbackResponse = conversationsSetTriageFeedbackResponses[keyof conversationsSetTriageFeedbackResponses];
+
+export type conversationsSetConversationTagsData = {
+    body: ConversationTagsUpdate;
+    path: {
+        /**
+         * Id
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/conversations/{id}/tags';
+};
+
+export type conversationsSetConversationTagsErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type conversationsSetConversationTagsError = conversationsSetConversationTagsErrors[keyof conversationsSetConversationTagsErrors];
+
+export type conversationsSetConversationTagsResponses = {
+    /**
+     * Successful Response
+     */
+    200: ConversationTagsPublic;
+};
+
+export type conversationsSetConversationTagsResponse = conversationsSetConversationTagsResponses[keyof conversationsSetConversationTagsResponses];
+
+export type tagsReadTagsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/tags/';
+};
+
+export type tagsReadTagsResponses = {
+    /**
+     * Successful Response
+     */
+    200: TagsPublic;
+};
+
+export type tagsReadTagsResponse = tagsReadTagsResponses[keyof tagsReadTagsResponses];
+
+export type tagsCreateTagData = {
+    body: TagCreate;
+    path?: never;
+    query?: never;
+    url: '/api/v1/tags/';
+};
+
+export type tagsCreateTagErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type tagsCreateTagError = tagsCreateTagErrors[keyof tagsCreateTagErrors];
+
+export type tagsCreateTagResponses = {
+    /**
+     * Successful Response
+     */
+    200: TagPublic;
+};
+
+export type tagsCreateTagResponse = tagsCreateTagResponses[keyof tagsCreateTagResponses];
+
+export type tagsDeleteTagData = {
+    body?: never;
+    path: {
+        /**
+         * Id
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/tags/{id}';
+};
+
+export type tagsDeleteTagErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type tagsDeleteTagError = tagsDeleteTagErrors[keyof tagsDeleteTagErrors];
+
+export type tagsDeleteTagResponses = {
+    /**
+     * Successful Response
+     */
+    200: Message;
+};
+
+export type tagsDeleteTagResponse = tagsDeleteTagResponses[keyof tagsDeleteTagResponses];
+
+export type tagsUpdateTagData = {
+    body: TagUpdate;
+    path: {
+        /**
+         * Id
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/tags/{id}';
+};
+
+export type tagsUpdateTagErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type tagsUpdateTagError = tagsUpdateTagErrors[keyof tagsUpdateTagErrors];
+
+export type tagsUpdateTagResponses = {
+    /**
+     * Successful Response
+     */
+    200: TagPublic;
+};
+
+export type tagsUpdateTagResponse = tagsUpdateTagResponses[keyof tagsUpdateTagResponses];
 
 export type triageUsageReadTriageUsageData = {
     body?: never;

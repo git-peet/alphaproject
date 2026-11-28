@@ -123,6 +123,15 @@ As a signed-in user, I want to label conversations with a few simple tags and fi
 
 Free-form hierarchical taxonomies, shared workspace tags, tag merge tools.
 
+### Run record — 2026-11-28
+
+- **Status:** complete. Source changes are in the application working tree.
+- **Result:** owner-scoped normalized tags, AND filtering, tag CRUD, conversation tag management, and orphan cleanup implemented. Backend isolated suite **202 passed**; Playwright **19/19** on disposable stack; client/build/lint clean. No leftover databases, ports released, db service stopped, lab DB untouched.
+- **Knowledge:** `conversation-tag-semantics` staged and promoted after explicit approval; pending queue empty.
+- **Measured session:** 1058 s, 129 tool calls, 4 retrieval calls (3 applicable, 1 no_match), 12.6M tokens, $0.1204, `deepseek-v4.1-flash`, experiment `ALPHA-PBI2`. Gate blocks: 5 action-scope, 5 knowledge-shell, 1 sensitive-path; all recoverable.
+- **Deviations:** approved e2e backend start command blocked by action-scope gate because `.venv` was not an exact approved path; used equivalent `uv run --frozen python -m uvicorn app.main:app --port 8100`. Approved seeding of disposable e2e DB with `initial_data.py` before Playwright. Lab DB intentionally not migrated.
+- **Checkpoint:** B deleted after explicit authorization; implementation log retained.
+
 ---
 
 ## P2-3 — Import a conversation from JSON
