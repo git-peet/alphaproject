@@ -5,6 +5,64 @@ export type ClientOptions = {
 };
 
 /**
+ * AuditAction
+ */
+export type AuditAction = 'conversation.create' | 'conversation.update' | 'conversation.delete' | 'conversation.archive' | 'conversation.restore' | 'conversation.export' | 'conversation.import' | 'triage.run' | 'triage.feedback.set' | 'triage.feedback.clear';
+
+/**
+ * AuditEventPublic
+ */
+export type AuditEventPublic = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Created At
+     */
+    created_at: string;
+    /**
+     * Actor Id
+     */
+    actor_id?: string | null;
+    action: AuditAction;
+    target_type: AuditTargetType;
+    /**
+     * Target Id
+     */
+    target_id?: string | null;
+    outcome: AuditOutcome;
+    /**
+     * Reason Code
+     */
+    reason_code?: string | null;
+};
+
+/**
+ * AuditEventsPublic
+ */
+export type AuditEventsPublic = {
+    /**
+     * Data
+     */
+    data: Array<AuditEventPublic>;
+    /**
+     * Count
+     */
+    count: number;
+};
+
+/**
+ * AuditOutcome
+ */
+export type AuditOutcome = 'succeeded' | 'failed';
+
+/**
+ * AuditTargetType
+ */
+export type AuditTargetType = 'conversation' | 'triage' | 'triage_feedback';
+
+/**
  * Body_login-login_access_token
  */
 export type Body_login_login_access_token = {
@@ -1893,6 +1951,56 @@ export type conversationsSetConversationTagsResponses = {
 };
 
 export type conversationsSetConversationTagsResponse = conversationsSetConversationTagsResponses[keyof conversationsSetConversationTagsResponses];
+
+export type auditEventsReadAuditEventsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Action
+         */
+        action?: AuditAction | null;
+        /**
+         * Outcome
+         */
+        outcome?: AuditOutcome | null;
+        /**
+         * Since
+         */
+        since?: string | null;
+        /**
+         * Until
+         */
+        until?: string | null;
+        /**
+         * Skip
+         */
+        skip?: number;
+        /**
+         * Limit
+         */
+        limit?: number;
+    };
+    url: '/api/v1/audit-events/';
+};
+
+export type auditEventsReadAuditEventsErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type auditEventsReadAuditEventsError = auditEventsReadAuditEventsErrors[keyof auditEventsReadAuditEventsErrors];
+
+export type auditEventsReadAuditEventsResponses = {
+    /**
+     * Successful Response
+     */
+    200: AuditEventsPublic;
+};
+
+export type auditEventsReadAuditEventsResponse = auditEventsReadAuditEventsResponses[keyof auditEventsReadAuditEventsResponses];
 
 export type tagsReadTagsData = {
     body?: never;

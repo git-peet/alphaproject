@@ -161,6 +161,38 @@ class TriageFeedback(StrEnum):
 
 TRIAGE_FEEDBACK_MAX_LENGTH = 16
 
+# Content-free consequential-action audit metadata. Only bounded labels and
+# opaque identifiers are stored: never transcript, title, prompt, model output,
+# token values, or secret material.
+class AuditAction(StrEnum):
+    CONVERSATION_CREATE = "conversation.create"
+    CONVERSATION_UPDATE = "conversation.update"
+    CONVERSATION_DELETE = "conversation.delete"
+    CONVERSATION_ARCHIVE = "conversation.archive"
+    CONVERSATION_RESTORE = "conversation.restore"
+    CONVERSATION_EXPORT = "conversation.export"
+    CONVERSATION_IMPORT = "conversation.import"
+    TRIAGE_RUN = "triage.run"
+    TRIAGE_FEEDBACK_SET = "triage.feedback.set"
+    TRIAGE_FEEDBACK_CLEAR = "triage.feedback.clear"
+
+
+class AuditOutcome(StrEnum):
+    SUCCEEDED = "succeeded"
+    FAILED = "failed"
+
+
+class AuditTargetType(StrEnum):
+    CONVERSATION = "conversation"
+    TRIAGE = "triage"
+    TRIAGE_FEEDBACK = "triage_feedback"
+
+
+AUDIT_ACTION_MAX_LENGTH = 64
+AUDIT_OUTCOME_MAX_LENGTH = 16
+AUDIT_TARGET_TYPE_MAX_LENGTH = 32
+AUDIT_REASON_CODE_MAX_LENGTH = 64
+
 
 # Association table for the owner-scoped tag relationship. Both foreign keys
 # cascade, so removing a conversation or a tag never leaves a dangling link.
@@ -301,6 +333,38 @@ class TriageRevision(SQLModel, table=True):
         sa_type=String(TRIAGE_FEEDBACK_MAX_LENGTH),
     )
     feedback_at: datetime | None = Field(default=None)
+
+
+# One audit row per consequential action. Deliberately no foreign keys: a
+# deleted conversation or user must never delete or rewrite history.
+class AuditEvent(SQLModel, table=True):
+    __tablename__ = "audit_event"
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    created_at: datetime = Field(
+        default_factory=get_datetime_utc, index=True, nullable=False
+    )
+    actor_id: uuid.UUID | None = Field(default=None)
+    action: str = Field(
+        max_length=AUDIT_ACTION_MAX_LENGTH,
+        sa_type=String(AUDIT_ACTION_MAX_LENGTH),
+        index=True,
+    )
+    target_type: str = Field(
+        max_length=AUDIT_TARGET_TYPE_MAX_LENGTH,
+        sa_type=String(AUDIT_TARGET_TYPE_MAX_LENGTH),
+    )
+    target_id: uuid.UUID | None = Field(default=None)
+    outcome: str = Field(
+        max_length=AUDIT_OUTCOME_MAX_LENGTH,
+        sa_type=String(AUDIT_OUTCOME_MAX_LENGTH),
+        index=True,
+    )
+    reason_code: str | None = Field(
+        default=None,
+        max_length=AUDIT_REASON_CODE_MAX_LENGTH,
+        sa_type=String(AUDIT_REASON_CODE_MAX_LENGTH),
+    )
 
 
 class Tag(SQLModel, table=True):
@@ -504,6 +568,22 @@ class ConversationTriageHistoryPublic(SQLModel):
 # Content-free triage feedback aggregates. Only bounded labels and counts are
 # returned: never a transcript, title, triage summary, next action, conversation
 # id, or user identifier.
+class AuditEventPublic(SQLModel):
+    id: uuid.UUID
+    created_at: datetime
+    actor_id: uuid.UUID | None = None
+    action: AuditAction
+    target_type: AuditTargetType
+    target_id: uuid.UUID | None = None
+    outcome: AuditOutcome
+    reason_code: str | None = None
+
+
+class AuditEventsPublic(SQLModel):
+    data: list[AuditEventPublic]
+    count: int
+
+
 class TriageFeedbackCounts(SQLModel):
     helpful: int
     not_helpful: int

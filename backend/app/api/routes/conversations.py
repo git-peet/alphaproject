@@ -8,6 +8,16 @@ from sqlalchemy.orm import selectinload
 from sqlmodel import col, func, select
 
 from app.api.deps import CurrentUser, SessionDep
+from app.audit import (
+    REASON_CONFLICT,
+    REASON_DUPLICATE,
+    REASON_INVALID_DOCUMENT,
+    REASON_NO_TRIAGE_RESULT,
+    REASON_PROVIDER_ERROR,
+    REASON_TIMEOUT,
+    REASON_TOO_LARGE,
+    record_audit_event,
+)
 from app.conversation_import import (
     CONVERSATION_ID_UNAVAILABLE,
     MAX_IMPORT_BYTES,
@@ -18,6 +28,9 @@ from app.conversation_import import (
 )
 from app.models import (
     CONVERSATION_TRANSCRIPT_MAX_LENGTH,
+    AuditAction,
+    AuditOutcome,
+    AuditTargetType,
     Conversation,
     ConversationCreate,
     ConversationImportResult,
@@ -31,6 +44,7 @@ from app.models import (
     ConversationTriageHistoryPublic,
     ConversationTriagePublic,
     ConversationUpdate,
+    ImportOutcome,
     Message,
     Tag,
     TagPublic,
@@ -245,6 +259,13 @@ def create_conversation(
     session.add(conversation)
     session.commit()
     session.refresh(conversation)
+    record_audit_event(
+        session=session,
+        actor_id=current_user.id,
+        action=AuditAction.CONVERSATION_CREATE,
+        target_type=AuditTargetType.CONVERSATION,
+        target_id=conversation.id,
+    )
     return conversation
 
 
@@ -271,15 +292,42 @@ async def import_conversation(
         except ValueError:
             declared = None
         if declared is not None and declared > MAX_IMPORT_BYTES:
+            record_audit_event(
+                session=session,
+                actor_id=current_user.id,
+                action=AuditAction.CONVERSATION_IMPORT,
+                target_type=AuditTargetType.CONVERSATION,
+                target_id=None,
+                outcome=AuditOutcome.FAILED,
+                reason_code=REASON_TOO_LARGE,
+            )
             raise HTTPException(status_code=413, detail=TOO_LARGE_IMPORT_DOCUMENT)
 
     raw = await request.body()
     if len(raw) > MAX_IMPORT_BYTES:
+        record_audit_event(
+            session=session,
+            actor_id=current_user.id,
+            action=AuditAction.CONVERSATION_IMPORT,
+            target_type=AuditTargetType.CONVERSATION,
+            target_id=None,
+            outcome=AuditOutcome.FAILED,
+            reason_code=REASON_TOO_LARGE,
+        )
         raise HTTPException(status_code=413, detail=TOO_LARGE_IMPORT_DOCUMENT)
 
     try:
         document = parse_conversation_import(raw)
     except ValueError as exc:
+        record_audit_event(
+            session=session,
+            actor_id=current_user.id,
+            action=AuditAction.CONVERSATION_IMPORT,
+            target_type=AuditTargetType.CONVERSATION,
+            target_id=None,
+            outcome=AuditOutcome.FAILED,
+            reason_code=REASON_INVALID_DOCUMENT,
+        )
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     try:
@@ -287,10 +335,27 @@ async def import_conversation(
             session=session, owner_id=current_user.id, document=document
         )
     except ImportConflictError as exc:
+        record_audit_event(
+            session=session,
+            actor_id=current_user.id,
+            action=AuditAction.CONVERSATION_IMPORT,
+            target_type=AuditTargetType.CONVERSATION,
+            target_id=document.conversation.id,
+            outcome=AuditOutcome.FAILED,
+            reason_code=REASON_CONFLICT,
+        )
         raise HTTPException(
             status_code=409, detail=CONVERSATION_ID_UNAVAILABLE
         ) from exc
 
+    record_audit_event(
+        session=session,
+        actor_id=current_user.id,
+        action=AuditAction.CONVERSATION_IMPORT,
+        target_type=AuditTargetType.CONVERSATION,
+        target_id=conversation.id,
+        reason_code=REASON_DUPLICATE if outcome == ImportOutcome.EXISTS else None,
+    )
     return ConversationImportResult(
         status=outcome,
         conversation=ConversationPublic.model_validate(
@@ -320,6 +385,13 @@ def update_conversation(
     session.add(conversation)
     session.commit()
     session.refresh(conversation)
+    record_audit_event(
+        session=session,
+        actor_id=current_user.id,
+        action=AuditAction.CONVERSATION_UPDATE,
+        target_type=AuditTargetType.CONVERSATION,
+        target_id=conversation.id,
+    )
     return conversation
 
 
@@ -341,6 +413,13 @@ def archive_conversation(
         session.add(conversation)
         session.commit()
         session.refresh(conversation)
+    record_audit_event(
+        session=session,
+        actor_id=current_user.id,
+        action=AuditAction.CONVERSATION_ARCHIVE,
+        target_type=AuditTargetType.CONVERSATION,
+        target_id=conversation.id,
+    )
     return conversation
 
 
@@ -359,6 +438,13 @@ def restore_conversation(
         session.add(conversation)
         session.commit()
         session.refresh(conversation)
+    record_audit_event(
+        session=session,
+        actor_id=current_user.id,
+        action=AuditAction.CONVERSATION_RESTORE,
+        target_type=AuditTargetType.CONVERSATION,
+        target_id=conversation.id,
+    )
     return conversation
 
 
@@ -408,11 +494,27 @@ def export_conversation(
 
     body = json.dumps(document, ensure_ascii=False).encode("utf-8")
     if len(body) > MAX_EXPORT_BYTES:
+        record_audit_event(
+            session=session,
+            actor_id=current_user.id,
+            action=AuditAction.CONVERSATION_EXPORT,
+            target_type=AuditTargetType.CONVERSATION,
+            target_id=conversation.id,
+            outcome=AuditOutcome.FAILED,
+            reason_code=REASON_TOO_LARGE,
+        )
         raise HTTPException(
             status_code=413,
             detail="This conversation is too large to export",
         )
 
+    record_audit_event(
+        session=session,
+        actor_id=current_user.id,
+        action=AuditAction.CONVERSATION_EXPORT,
+        target_type=AuditTargetType.CONVERSATION,
+        target_id=conversation.id,
+    )
     return Response(
         content=body,
         media_type="application/json",
@@ -447,17 +549,36 @@ def triage_conversation(
 
     if not run.succeeded:
         _record_triage_usage(session, run)
-        if isinstance(run.error, TriageTimeoutError):
+        timed_out = isinstance(run.error, TriageTimeoutError)
+        record_audit_event(
+            session=session,
+            actor_id=current_user.id,
+            action=AuditAction.TRIAGE_RUN,
+            target_type=AuditTargetType.TRIAGE,
+            target_id=None,
+            outcome=AuditOutcome.FAILED,
+            reason_code=REASON_TIMEOUT if timed_out else REASON_PROVIDER_ERROR,
+        )
+        if timed_out:
             raise HTTPException(status_code=504, detail="Triage timed out")
         raise HTTPException(status_code=502, detail="Triage provider failed")
 
     result = run.result
     if result is None:  # defensive: succeeded implies a validated result
         _record_triage_usage(session, run)
+        record_audit_event(
+            session=session,
+            actor_id=current_user.id,
+            action=AuditAction.TRIAGE_RUN,
+            target_type=AuditTargetType.TRIAGE,
+            target_id=None,
+            outcome=AuditOutcome.FAILED,
+            reason_code=REASON_PROVIDER_ERROR,
+        )
         raise HTTPException(status_code=502, detail="Triage provider failed")
 
     triaged_at = get_datetime_utc()
-    record_triage_revision(
+    revision = record_triage_revision(
         session=session,
         conversation=conversation,
         result=result,
@@ -480,6 +601,13 @@ def triage_conversation(
     )
     session.add(conversation)
     session.commit()
+    record_audit_event(
+        session=session,
+        actor_id=current_user.id,
+        action=AuditAction.TRIAGE_RUN,
+        target_type=AuditTargetType.TRIAGE,
+        target_id=revision.id,
+    )
     _record_triage_usage(session, run)
     return ConversationTriagePublic(
         summary=result.summary,
@@ -537,6 +665,15 @@ def set_triage_feedback(
         session=session, current_user=current_user, id=id
     )
     if conversation.triage_at is None:
+        record_audit_event(
+            session=session,
+            actor_id=current_user.id,
+            action=AuditAction.TRIAGE_FEEDBACK_SET,
+            target_type=AuditTargetType.TRIAGE_FEEDBACK,
+            target_id=None,
+            outcome=AuditOutcome.FAILED,
+            reason_code=REASON_NO_TRIAGE_RESULT,
+        )
         raise HTTPException(status_code=409, detail="No triage result to rate")
 
     revision = current_revision(session=session, conversation_id=conversation.id)
@@ -546,6 +683,15 @@ def set_triage_feedback(
             session=session, conversation=conversation
         )
     if revision is None:
+        record_audit_event(
+            session=session,
+            actor_id=current_user.id,
+            action=AuditAction.TRIAGE_FEEDBACK_SET,
+            target_type=AuditTargetType.TRIAGE_FEEDBACK,
+            target_id=None,
+            outcome=AuditOutcome.FAILED,
+            reason_code=REASON_NO_TRIAGE_RESULT,
+        )
         raise HTTPException(status_code=409, detail="No triage result to rate")
 
     feedback_at = get_datetime_utc()
@@ -563,6 +709,13 @@ def set_triage_feedback(
     )
     session.add(conversation)
     session.commit()
+    record_audit_event(
+        session=session,
+        actor_id=current_user.id,
+        action=AuditAction.TRIAGE_FEEDBACK_SET,
+        target_type=AuditTargetType.TRIAGE_FEEDBACK,
+        target_id=revision.id,
+    )
     return ConversationTriageFeedbackPublic(
         feedback=feedback_in.feedback, feedback_at=feedback_at
     )
@@ -592,6 +745,13 @@ def clear_triage_feedback(
     )
     session.add(conversation)
     session.commit()
+    record_audit_event(
+        session=session,
+        actor_id=current_user.id,
+        action=AuditAction.TRIAGE_FEEDBACK_CLEAR,
+        target_type=AuditTargetType.TRIAGE_FEEDBACK,
+        target_id=revision.id if revision is not None else None,
+    )
     return ConversationTriageFeedbackPublic(feedback=None, feedback_at=None)
 
 
@@ -638,9 +798,17 @@ def delete_conversation(
     conversation = _get_owned_conversation(
         session=session, current_user=current_user, id=id
     )
+    conversation_id = conversation.id
     tag_ids = [tag.id for tag in conversation.tags]
     session.delete(conversation)
     session.commit()
+    record_audit_event(
+        session=session,
+        actor_id=current_user.id,
+        action=AuditAction.CONVERSATION_DELETE,
+        target_type=AuditTargetType.CONVERSATION,
+        target_id=conversation_id,
+    )
     delete_orphaned_tags(
         session=session, owner_id=current_user.id, candidate_ids=tag_ids
     )

@@ -4,6 +4,7 @@ import { Suspense } from "react"
 
 import { type UserPublic, UsersService } from "@/client"
 import AddUser from "@/components/Admin/AddUser"
+import AuditLog from "@/components/Admin/AuditLog"
 import { columns, type UserTableData } from "@/components/Admin/columns"
 import TriageFeedbackAnalytics from "@/components/Admin/TriageFeedbackAnalytics"
 import { DataTable } from "@/components/Common/DataTable"
@@ -70,6 +71,7 @@ function Admin() {
         <AddUser />
       </div>
       <TriageFeedbackAnalytics />
+      <AuditLog />
       <UsersTable />
     </div>
   )

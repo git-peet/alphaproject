@@ -249,3 +249,37 @@ test("Admin sees content-free triage feedback aggregates", async ({
   await expect(intentRow).toBeVisible()
   await expect(page.getByText(marker)).toHaveCount(0)
 })
+
+test("Admin sees content-free audit events", async ({ page, request }) => {
+  const apiBase = process.env.VITE_API_URL ?? ""
+  const marker = `audit-${Math.random().toString(36).substring(7)}`
+
+  const tokenResponse = await request.post(
+    `${apiBase}/api/v1/login/access-token`,
+    { form: { username: firstSuperuser, password: firstSuperuserPassword } },
+  )
+  expect(tokenResponse.ok()).toBeTruthy()
+  const { access_token } = await tokenResponse.json()
+  const headers = { Authorization: `Bearer ${access_token}` }
+
+  const created = await request.post(`${apiBase}/api/v1/conversations/`, {
+    headers,
+    data: { title: `${marker} title`, transcript: `${marker} transcript` },
+  })
+  expect(created.ok()).toBeTruthy()
+
+  await page.goto("/admin")
+
+  await expect(page.getByText("Audit log", { exact: true })).toBeVisible()
+  const createRows = page
+    .getByRole("row")
+    .filter({ hasText: "conversation.create" })
+  await expect(createRows.first()).toBeVisible()
+
+  await page.getByLabel("Filter by action").selectOption("conversation.create")
+  await expect(createRows.first()).toBeVisible()
+  await expect(
+    page.getByRole("row").filter({ hasText: "triage.run" }),
+  ).toHaveCount(0)
+  await expect(page.getByText(marker)).toHaveCount(0)
+})

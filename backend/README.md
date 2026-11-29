@@ -175,6 +175,14 @@ The response contains only totals, the four grouped bucket lists, and counts:
 
 Dimension keys are bounded, validated labels: the triage intent (pattern and 64-character limit), the sentiment enum, and the triage-run provider (up to 64) and model (up to 96) captured on the revision when triage ran. A revision with no provider or model — an imported document or a row written before these columns existed — produces an explicit bucket whose key is `null`, meaning unknown; those rows are never dropped. Buckets are ordered by `total` descending, then by the label ascending with unknown last. Triaged results are never included, and neither are transcript text, titles, conversation ids, or user identifiers.
 
+## Consequential-Action Audit Log
+
+Every consequential conversation, triage, and feedback action appends one row to `audit_event`. A row stores only a timestamp, the actor's user id, an enumerated action (`conversation.create`, `conversation.update`, `conversation.delete`, `conversation.archive`, `conversation.restore`, `conversation.export`, `conversation.import`, `triage.run`, `triage.feedback.set`, `triage.feedback.clear`), a target type (`conversation`, `triage`, `triage_feedback`), a target id, an outcome (`succeeded` or `failed`), and an optional bounded reason code (`duplicate`, `conflict`, `invalid_document`, `too_large`, `provider_error`, `timeout`, `no_triage_result`). Transcripts, titles, prompts, model output, token values, and secret material are never written, and the table has no foreign keys, so deleting a conversation or a user never deletes or rewrites history. Triage events point at the triage revision id and feedback events at the revision they rated; every other event points at the conversation id.
+
+Audit writes are best-effort and happen **after** the business transaction commits, in their own transaction. A failing audit write therefore rolls back only the audit insert, logs one fixed content-free warning, and leaves the business data exactly as committed: an audit failure can never roll back, alter, or block a user action, and a request whose audit write failed still succeeds. Tag CRUD, triage-history reads, logins, 401/403/404 refusals, and the audit endpoint itself are deliberately not audited, and no retention or purge policy exists yet.
+
+`GET /api/v1/audit-events/` is superuser-only and returns events newest first. It filters by `action`, `outcome`, and a half-open `[since, until)` time range (naive timestamps are read as UTC), paginates with `skip`/`limit` (maximum 100), and reports `count` as the filtered total. The admin page renders the same data as a compact filtered table.
+
 ## Email Templates
 
 The email templates are written with [React Email](https://react.email) in `./packages/react-email/`. The `emails` directory holds one component per email and the `ui` directory holds the shared components (layout, heading, button, link, callout).

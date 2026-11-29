@@ -276,6 +276,15 @@ As an administrator, I want a content-free log of consequential actions, so that
 
 Full compliance/audit product, immutable external storage, per-event approvals.
 
+### Run record — 2026-11-29
+
+- **Status:** complete. Source changes are in the application working tree.
+- **Result:** content-free post-commit best-effort audit events for the required conversation, triage, and feedback actions, superuser-only filtered list endpoint, and admin audit view implemented. Backend isolated suite **277 passed** (19 new audit tests); exact Playwright command gave **32 passed / 5 failed** from four known pre-existing admin user-management failures plus one known login page-load stall; authorized narrowed runs passed **2/2** admin audit and **23/23** conversations. Client/build/lint clean.
+- **Knowledge:** `post-commit-best-effort-audit` staged and promoted after explicit approval; pending queue empty.
+- **Measured session:** 682 s, 80 tool calls, 2 retrieval calls (1 applicable, 1 no_match), 37.9M tokens, $0.1628, `deepseek-v4.1-flash`, experiment `ALPHA-PBI2`. No gate blocks.
+- **Deviations:** narrowed e2e validation after re-proving the four admin user-management failures were unrelated and documenting the login stall; lab DB remains at `d4b6f2a91c37`, with migrations `e7c3d5b82a41`, `f04b7d3a91e2`, and `a5f9c2d7b143` pending separate approval.
+- **Checkpoint:** B deleted after explicit authorization; implementation log retained.
+
 ---
 
 ## P2-7 — Full account data export
