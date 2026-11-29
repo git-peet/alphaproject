@@ -183,6 +183,19 @@ Audit writes are best-effort and happen **after** the business transaction commi
 
 `GET /api/v1/audit-events/` is superuser-only and returns events newest first. It filters by `action`, `outcome`, and a half-open `[since, until)` time range (naive timestamps are read as UTC), paginates with `skip`/`limit` (maximum 100), and reports `count` as the filtered total. The admin page renders the same data as a compact filtered table.
 
+## Account Data Export
+
+`GET /api/v1/users/me/export` returns one versioned JSON bundle of everything the authenticated caller owns, as a download (`Content-Disposition: attachment; filename="account-export-<user id>.json"`). The document is `{"format": "account-export", "version": 1, "exported_at", "user", "items", "tags", "conversations"}`:
+
+- `user`: id, email, full name, active and superuser flags, created timestamp. The password hash is never selected.
+- `items`: id, title, description, priority, created timestamp.
+- `tags`: id, normalized name, created timestamp.
+- `conversations`: id, title, transcript, timestamps, `archived_at`, `tags` (sorted names), `triage` (the current result plus its feedback, or `null`), and `triage_history` (every revision newest first, metadata only).
+
+Every query is keyed by the authenticated owner, so another account's rows cannot be included; archived conversations are included because they are still the user's data. Audit events are deliberately absent (they are admin traceability, not user-owned content), and usage data is not applicable: `triage_usage` rows store no user or conversation identifier, so they cannot be attributed to an account and a global aggregate would expose other accounts.
+
+The bundle is built through strict models and re-validated before it is serialized, so a generated bundle always matches the contract; there is no validator for incoming bundles because bundle import is out of scope. Encoded size is capped at 4 MiB of UTF-8 JSON (roughly 64 maximal single-conversation exports); a larger bundle is refused with 413 `This account export is too large` rather than truncated, and no error body ever echoes content. Exporting is read-only and does not create an audit event.
+
 ## Email Templates
 
 The email templates are written with [React Email](https://react.email) in `./packages/react-email/`. The `emails` directory holds one component per email and the `ui` directory holds the shared components (layout, heading, button, link, callout).

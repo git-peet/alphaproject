@@ -1220,6 +1220,20 @@ export type usersUpdatePasswordMeResponses = {
 
 export type usersUpdatePasswordMeResponse = usersUpdatePasswordMeResponses[keyof usersUpdatePasswordMeResponses];
 
+export type usersExportAccountDataData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/users/me/export';
+};
+
+export type usersExportAccountDataResponses = {
+    /**
+     * Successful Response
+     */
+    200: unknown;
+};
+
 export type usersRegisterUserData = {
     body: UserRegister;
     path?: never;

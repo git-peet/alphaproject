@@ -254,3 +254,51 @@ test("Selected mode is preserved across sessions", async ({ page }) => {
   )
   expect(isDarkMode).toBe(true)
 })
+
+test.describe("Account data export", () => {
+  test.use({ storageState: { cookies: [], origins: [] } })
+
+  test("My profile downloads the account bundle", async ({ page }) => {
+    const email = randomEmail()
+    const password = randomPassword()
+    await createUser({ email, password })
+    await logInUser(page, email, password)
+    await page.goto("/settings")
+    await page.getByRole("tab", { name: "My profile" }).click()
+
+    const downloadPromise = page.waitForEvent("download")
+    await page.getByRole("button", { name: "Export my data" }).click()
+    const download = await downloadPromise
+
+    expect(download.suggestedFilename()).toMatch(
+      /^account-export-[0-9a-f-]+\.json$/,
+    )
+
+    const stream = await download.createReadStream()
+    const chunks: Buffer[] = []
+    for await (const chunk of stream) {
+      chunks.push(Buffer.from(chunk))
+    }
+    const document = JSON.parse(Buffer.concat(chunks).toString("utf-8"))
+
+    expect(document.format).toBe("account-export")
+    expect(document.version).toBe(1)
+    expect(Object.keys(document).sort()).toEqual(
+      [
+        "conversations",
+        "exported_at",
+        "format",
+        "items",
+        "tags",
+        "user",
+        "version",
+      ].sort(),
+    )
+    expect(document.user.email).toBe(email)
+    expect(document.items).toEqual([])
+    expect(document.conversations).toEqual([])
+    expect(JSON.stringify(document)).not.toContain("hashed_password")
+
+    await expect(page.getByText("Account data exported")).toBeVisible()
+  })
+})

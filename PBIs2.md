@@ -311,3 +311,28 @@ As a signed-in user, I want to download my account data, so that I can keep or m
 ### Out of scope
 
 Import of full account bundles, external storage, scheduled exports, deletion after export.
+
+
+### Run record — 2026-11-29
+
+- **Status:** complete. Source changes are in the application working tree.
+- **Result:** versioned owner-scoped account export bundle with size cap, secret exclusion, authenticated download UI, and bundle validation implemented. Backend isolated suite **285 passed** (8 new export tests); client/build/lint clean. Exact e2e command first run **36 passed / 2 failed** from known login page-load stalls, rerun **38/38** including the new download test.
+- **Knowledge:** `account-export-bundle-contract` staged and promoted after explicit approval; pending queue empty.
+- **Measured session:** 469 s, 53 tool calls, 3 retrieval calls (2 applicable, 1 no_match), 27.8M tokens, $0.1153, `deepseek-v4.1-flash`, experiment `ALPHA-PBI2`. No gate blocks.
+- **Deviations:** no lab-DB access and no schema change; lab DB remains at `d4b6f2a91c37` with migrations `e7c3d5b82a41`, `f04b7d3a91e2`, and `a5f9c2d7b143` pending separate approval.
+- **Checkpoint:** B deleted after explicit authorization; implementation log retained.
+
+## Pbis2 closeout — 2026-11-29
+
+All seven PBIs in this phase are complete. Each produced source changes, an implementation log, isolated backend validation, browser validation on disposable infrastructure, and a checkpoint B disposition. Seven knowledge records were promoted through explicit review, one per PBI.
+
+Aggregate measured delivery session across P2-1 through P2-7:
+
+- window: 5222 s (87.0 min)
+- tool calls: 594
+- retrieval calls: 20 (11 applicable, 9 no_match)
+- tokens: 154.4M
+- reported cost: $0.9012
+- gate blocks: 17 total (9 action-scope, 7 knowledge-shell, 1 sensitive-path), none task-breaking
+
+Interpretation: the payload showed consistent mechanism activation — scoped retrieval, failure-closed gates, explicit knowledge promotion, and checkpoint discipline — while completing all seven bounded features. These observations do not prove faster, cheaper, or higher-quality delivery versus plain Pi. The running lab stack remains behind three migrations and needs a separately authorized refresh before localhost validation of the final code state.

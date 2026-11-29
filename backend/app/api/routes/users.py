@@ -1,10 +1,16 @@
+import json
 import uuid
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
 from sqlmodel import col, delete, func, select
 
 from app import crud
+from app.account_export import (
+    ACCOUNT_EXPORT_TOO_LARGE,
+    MAX_ACCOUNT_EXPORT_BYTES,
+    build_account_export,
+)
 from app.api.deps import (
     CurrentUser,
     SessionDep,
@@ -127,6 +133,34 @@ def read_user_me(current_user: CurrentUser) -> Any:
     Get current user.
     """
     return current_user
+
+
+@router.get("/me/export")
+def export_account_data(session: SessionDep, current_user: CurrentUser) -> Response:
+    """
+    Export every row the current user owns as one versioned JSON bundle.
+
+    The document contains the profile, items, tags, and conversations with their
+    tags, current triage result, and triage history. It never contains password
+    hashes, credentials, other accounts' rows, audit rows, or usage rows. The
+    encoded bundle is refused with 413 rather than truncated when it exceeds the
+    size cap, and no error body ever echoes content.
+    """
+    document = build_account_export(session=session, user=current_user)
+    body = json.dumps(
+        document.model_dump(mode="json"), ensure_ascii=False
+    ).encode("utf-8")
+    if len(body) > MAX_ACCOUNT_EXPORT_BYTES:
+        raise HTTPException(status_code=413, detail=ACCOUNT_EXPORT_TOO_LARGE)
+    return Response(
+        content=body,
+        media_type="application/json",
+        headers={
+            "Content-Disposition": (
+                f'attachment; filename="account-export-{current_user.id}.json"'
+            )
+        },
+    )
 
 
 @router.delete("/me", response_model=Message)

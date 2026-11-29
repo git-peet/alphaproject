@@ -5,6 +5,7 @@ import { useForm } from "react-hook-form"
 import { z } from "zod"
 
 import { UsersService, type UserUpdateMe } from "@/client"
+import ExportAccountData from "@/components/UserSettings/ExportAccountData"
 import { Button } from "@/components/ui/button"
 import {
   Form,
@@ -164,6 +165,9 @@ const UserInformation = () => {
           </div>
         </form>
       </Form>
+      <div className="mt-6">
+        <ExportAccountData />
+      </div>
     </div>
   )
 }
