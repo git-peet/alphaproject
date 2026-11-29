@@ -196,6 +196,14 @@ Every query is keyed by the authenticated owner, so another account's rows canno
 
 The bundle is built through strict models and re-validated before it is serialized, so a generated bundle always matches the contract; there is no validator for incoming bundles because bundle import is out of scope. Encoded size is capped at 4 MiB of UTF-8 JSON (roughly 64 maximal single-conversation exports); a larger bundle is refused with 413 `This account export is too large` rather than truncated, and no error body ever echoes content. Exporting is read-only and does not create an audit event.
 
+## Dashboard Summary
+
+`GET /api/v1/dashboard/summary` returns the signed-in user's product counts and nothing else: `items_total`, `conversations_total`, `conversations_active`, `conversations_archived`, `tags_total`, `triage_revisions_total`, and `feedback_given_total`. Every counter is scoped to the authenticated caller: items, conversations, and tags are filtered on their `owner_id`, and revisions and ratings are counted through a join from `triage_revision` to `conversation` on `owner_id`, because a revision carries no user column. Another account's rows can never be included, including for a superuser.
+
+`feedback_given_total` counts revisions that carry a rating (`helpful` or `not_helpful`), including ratings archived on superseded revisions, matching how history and analytics treat feedback. `conversations_active` plus `conversations_archived` always equals `conversations_total`.
+
+The payload contains no titles, transcripts, prompts, model output, emails, or other user content — it is integers only. The endpoint is read-only: it writes no audit event, no usage row, and no state. The dashboard page renders the seven counters as cards with loading, error-with-retry, and empty states; there are no charts or trends.
+
 ## Email Templates
 
 The email templates are written with [React Email](https://react.email) in `./packages/react-email/`. The `emails` directory holds one component per email and the `ui` directory holds the shared components (layout, heading, button, link, callout).

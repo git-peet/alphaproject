@@ -669,6 +669,18 @@ class TriageUsageSummary(SQLModel):
     buckets: list[TriageUsageBucket]
 
 
+# Owner-scoped product counts for the dashboard. Integers only: no title,
+# transcript, prompt, model output, email, or other user content.
+class DashboardSummary(SQLModel):
+    items_total: int
+    conversations_total: int
+    conversations_active: int
+    conversations_archived: int
+    tags_total: int
+    triage_revisions_total: int
+    feedback_given_total: int
+
+
 # Generic message
 class Message(SQLModel):
     message: str

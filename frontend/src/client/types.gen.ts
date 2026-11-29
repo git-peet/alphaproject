@@ -309,6 +309,40 @@ export type ConversationsPublic = {
 };
 
 /**
+ * DashboardSummary
+ */
+export type DashboardSummary = {
+    /**
+     * Items Total
+     */
+    items_total: number;
+    /**
+     * Conversations Total
+     */
+    conversations_total: number;
+    /**
+     * Conversations Active
+     */
+    conversations_active: number;
+    /**
+     * Conversations Archived
+     */
+    conversations_archived: number;
+    /**
+     * Tags Total
+     */
+    tags_total: number;
+    /**
+     * Triage Revisions Total
+     */
+    triage_revisions_total: number;
+    /**
+     * Feedback Given Total
+     */
+    feedback_given_total: number;
+};
+
+/**
  * HTTPValidationError
  */
 export type HTTPValidationError = {
@@ -1965,6 +1999,22 @@ export type conversationsSetConversationTagsResponses = {
 };
 
 export type conversationsSetConversationTagsResponse = conversationsSetConversationTagsResponses[keyof conversationsSetConversationTagsResponses];
+
+export type dashboardReadDashboardSummaryData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/dashboard/summary';
+};
+
+export type dashboardReadDashboardSummaryResponses = {
+    /**
+     * Successful Response
+     */
+    200: DashboardSummary;
+};
+
+export type dashboardReadDashboardSummaryResponse = dashboardReadDashboardSummaryResponses[keyof dashboardReadDashboardSummaryResponses];
 
 export type auditEventsReadAuditEventsData = {
     body?: never;
