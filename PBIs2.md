@@ -240,6 +240,15 @@ As an administrator, I want aggregate feedback on triage results, so that I can 
 
 Raw feedback listing, per-user analytics, trend charts over long periods.
 
+### Run record — 2026-11-29
+
+- **Status:** complete. Source changes are in the application working tree.
+- **Result:** superuser-only content-free feedback aggregates by intent, sentiment, provider, and model, with total and unreviewed counts, plus a small admin analytics view. Backend isolated suite **258 passed**; targeted feedback tests **30 passed**. Exact Playwright command gave **32/36** because of four pre-existing admin user-management failures, reproduced with the new card removed; authorized narrowed runs passed **2/2** admin analytics and **23/23** conversations. Client/build/lint clean.
+- **Knowledge:** `feedback-analytics-revision-source` staged and promoted after explicit approval; pending queue empty.
+- **Measured session:** 736 s, 75 tool calls, 2 retrieval calls (1 applicable, 1 no_match), 28.9M tokens, $0.1820, `deepseek-v4.1-flash`, experiment `ALPHA-PBI2`. Gate blocks: 2 action-scope; none task-breaking.
+- **Deviations:** narrowed e2e validation after proving four admin user-management failures were pre-existing; a `/tmp/admin.tsx.bak` write was blocked by the action-scope gate and was not needed. Lab DB remains at `d4b6f2a91c37`; migrations `e7c3d5b82a41` and `f04b7d3a91e2` pending separate approval.
+- **Checkpoint:** B deleted after explicit authorization; implementation log retained.
+
 ---
 
 ## P2-6 — Content-free consequential-action audit log

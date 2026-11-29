@@ -2249,6 +2249,8 @@ REVISION_COLUMNS = {
     "intent",
     "sentiment",
     "next_action",
+    "provider",
+    "model",
     "triaged_at",
     "feedback",
     "feedback_at",
@@ -2296,6 +2298,10 @@ def test_first_triage_creates_current_revision(
 
     detail = _detail(client, headers, created["id"])
     assert detail["triage_summary"] == revision["summary"]
+
+    stored = _revisions(db, created["id"])[0]
+    assert stored.provider == "fake"
+    assert stored.model == "fake-deterministic"
 
 
 def test_second_triage_appends_revision_and_moves_current_pointer(
@@ -2611,6 +2617,10 @@ def test_import_with_triage_creates_the_first_revision(
     assert history["data"][0]["is_current"] is True
     assert history["data"][0]["summary"] == "Imported summary"
     assert history["data"][0]["feedback"] is None
+
+    stored = _revisions(db, imported.json()["conversation"]["id"])[0]
+    assert stored.provider is None
+    assert stored.model is None
 
 
 def test_import_without_triage_creates_no_revision(

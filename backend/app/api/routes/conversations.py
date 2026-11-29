@@ -462,6 +462,8 @@ def triage_conversation(
         conversation=conversation,
         result=result,
         triaged_at=triaged_at,
+        provider=run.provider,
+        model=run.model,
     )
     conversation.sqlmodel_update(
         {

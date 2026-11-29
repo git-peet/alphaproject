@@ -162,6 +162,19 @@ Feedback belongs to the revision it judged. `PUT /conversations/{id}/triage/feed
 
 The migration for this change also backfills one current revision for every existing conversation that already has a triage result.
 
+## Triage Feedback Analytics
+
+`GET /api/v1/triage-feedback/` is a superuser-only, content-free aggregate of triage feedback; a normal user receives 403 with no aggregate data. It reads the append-only `triage_revision` table, never the `Conversation.triage_*` projection, so a rating archived with a superseded revision is counted once on the revision that judged it and nothing is double counted. Totals are global across accounts: there is no per-user or per-conversation breakdown.
+
+The response contains only totals, the four grouped bucket lists, and counts:
+
+- `revisions_total`, `rated_total`, `helpful_total`, `not_helpful_total`.
+- `unrated_total`: revisions with no rating ("unreviewed").
+- `unrated_current_total`: current revisions with no rating, i.e. the actionable backlog.
+- `by_intent`, `by_sentiment`, `by_provider`, `by_model`: each bucket reports `helpful`, `not_helpful`, `unrated`, and `total`, and each list's totals reconcile with the top-level counts.
+
+Dimension keys are bounded, validated labels: the triage intent (pattern and 64-character limit), the sentiment enum, and the triage-run provider (up to 64) and model (up to 96) captured on the revision when triage ran. A revision with no provider or model — an imported document or a row written before these columns existed — produces an explicit bucket whose key is `null`, meaning unknown; those rows are never dropped. Buckets are ordered by `total` descending, then by the label ascending with unknown last. Triaged results are never included, and neither are transcript text, titles, conversation ids, or user identifiers.
+
 ## Email Templates
 
 The email templates are written with [React Email](https://react.email) in `./packages/react-email/`. The `emails` directory holds one component per email and the `ui` directory holds the shared components (layout, heading, button, link, callout).

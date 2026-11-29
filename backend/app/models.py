@@ -281,6 +281,18 @@ class TriageRevision(SQLModel, table=True):
         max_length=TRIAGE_NEXT_ACTION_MAX_LENGTH,
         sa_type=String(TRIAGE_NEXT_ACTION_MAX_LENGTH),
     )
+    # Triage run metadata, when the provider reported it. NULL means unknown:
+    # imported revisions and rows written before these columns existed.
+    provider: str | None = Field(
+        default=None,
+        max_length=TRIAGE_USAGE_PROVIDER_MAX_LENGTH,
+        sa_type=String(TRIAGE_USAGE_PROVIDER_MAX_LENGTH),
+    )
+    model: str | None = Field(
+        default=None,
+        max_length=TRIAGE_USAGE_MODEL_MAX_LENGTH,
+        sa_type=String(TRIAGE_USAGE_MODEL_MAX_LENGTH),
+    )
     triaged_at: datetime = Field(nullable=False)
     # A rating belongs to the revision it judged; re-triage never moves it.
     feedback: str | None = Field(
@@ -487,6 +499,45 @@ class TriageRevisionPublic(SQLModel):
 class ConversationTriageHistoryPublic(SQLModel):
     data: list[TriageRevisionPublic]
     count: int
+
+
+# Content-free triage feedback aggregates. Only bounded labels and counts are
+# returned: never a transcript, title, triage summary, next action, conversation
+# id, or user identifier.
+class TriageFeedbackCounts(SQLModel):
+    helpful: int
+    not_helpful: int
+    unrated: int
+    total: int
+
+
+class TriageFeedbackIntentBucket(TriageFeedbackCounts):
+    intent: str | None = None
+
+
+class TriageFeedbackSentimentBucket(TriageFeedbackCounts):
+    sentiment: TriageSentiment | None = None
+
+
+class TriageFeedbackProviderBucket(TriageFeedbackCounts):
+    provider: str | None = None
+
+
+class TriageFeedbackModelBucket(TriageFeedbackCounts):
+    model: str | None = None
+
+
+class TriageFeedbackSummary(SQLModel):
+    revisions_total: int
+    rated_total: int
+    unrated_total: int
+    unrated_current_total: int
+    helpful_total: int
+    not_helpful_total: int
+    by_intent: list[TriageFeedbackIntentBucket]
+    by_sentiment: list[TriageFeedbackSentimentBucket]
+    by_provider: list[TriageFeedbackProviderBucket]
+    by_model: list[TriageFeedbackModelBucket]
 
 
 class ConversationsPublic(SQLModel):

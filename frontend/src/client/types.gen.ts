@@ -473,6 +473,153 @@ export type Token = {
 export type TriageFeedback = 'helpful' | 'not_helpful';
 
 /**
+ * TriageFeedbackIntentBucket
+ */
+export type TriageFeedbackIntentBucket = {
+    /**
+     * Helpful
+     */
+    helpful: number;
+    /**
+     * Not Helpful
+     */
+    not_helpful: number;
+    /**
+     * Unrated
+     */
+    unrated: number;
+    /**
+     * Total
+     */
+    total: number;
+    /**
+     * Intent
+     */
+    intent?: string | null;
+};
+
+/**
+ * TriageFeedbackModelBucket
+ */
+export type TriageFeedbackModelBucket = {
+    /**
+     * Helpful
+     */
+    helpful: number;
+    /**
+     * Not Helpful
+     */
+    not_helpful: number;
+    /**
+     * Unrated
+     */
+    unrated: number;
+    /**
+     * Total
+     */
+    total: number;
+    /**
+     * Model
+     */
+    model?: string | null;
+};
+
+/**
+ * TriageFeedbackProviderBucket
+ */
+export type TriageFeedbackProviderBucket = {
+    /**
+     * Helpful
+     */
+    helpful: number;
+    /**
+     * Not Helpful
+     */
+    not_helpful: number;
+    /**
+     * Unrated
+     */
+    unrated: number;
+    /**
+     * Total
+     */
+    total: number;
+    /**
+     * Provider
+     */
+    provider?: string | null;
+};
+
+/**
+ * TriageFeedbackSentimentBucket
+ */
+export type TriageFeedbackSentimentBucket = {
+    /**
+     * Helpful
+     */
+    helpful: number;
+    /**
+     * Not Helpful
+     */
+    not_helpful: number;
+    /**
+     * Unrated
+     */
+    unrated: number;
+    /**
+     * Total
+     */
+    total: number;
+    sentiment?: TriageSentiment | null;
+};
+
+/**
+ * TriageFeedbackSummary
+ */
+export type TriageFeedbackSummary = {
+    /**
+     * Revisions Total
+     */
+    revisions_total: number;
+    /**
+     * Rated Total
+     */
+    rated_total: number;
+    /**
+     * Unrated Total
+     */
+    unrated_total: number;
+    /**
+     * Unrated Current Total
+     */
+    unrated_current_total: number;
+    /**
+     * Helpful Total
+     */
+    helpful_total: number;
+    /**
+     * Not Helpful Total
+     */
+    not_helpful_total: number;
+    /**
+     * By Intent
+     */
+    by_intent: Array<TriageFeedbackIntentBucket>;
+    /**
+     * By Sentiment
+     */
+    by_sentiment: Array<TriageFeedbackSentimentBucket>;
+    /**
+     * By Provider
+     */
+    by_provider: Array<TriageFeedbackProviderBucket>;
+    /**
+     * By Model
+     */
+    by_model: Array<TriageFeedbackModelBucket>;
+};
+
+/**
  * TriageFeedbackUpdate
  */
 export type TriageFeedbackUpdate = {
@@ -1847,6 +1994,22 @@ export type tagsUpdateTagResponses = {
 };
 
 export type tagsUpdateTagResponse = tagsUpdateTagResponses[keyof tagsUpdateTagResponses];
+
+export type triageFeedbackReadTriageFeedbackData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/triage-feedback/';
+};
+
+export type triageFeedbackReadTriageFeedbackResponses = {
+    /**
+     * Successful Response
+     */
+    200: TriageFeedbackSummary;
+};
+
+export type triageFeedbackReadTriageFeedbackResponse = triageFeedbackReadTriageFeedbackResponses[keyof triageFeedbackReadTriageFeedbackResponses];
 
 export type triageUsageReadTriageUsageData = {
     body?: never;

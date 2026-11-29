@@ -203,3 +203,49 @@ test.describe("Admin page access control", () => {
     await expect(page.getByRole("heading", { name: "Users" })).toBeVisible()
   })
 })
+
+test("Admin sees content-free triage feedback aggregates", async ({
+  page,
+  request,
+}) => {
+  const apiBase = process.env.VITE_API_URL ?? ""
+  const marker = `seed-${Math.random().toString(36).substring(7)}`
+
+  const tokenResponse = await request.post(
+    `${apiBase}/api/v1/login/access-token`,
+    { form: { username: firstSuperuser, password: firstSuperuserPassword } },
+  )
+  expect(tokenResponse.ok()).toBeTruthy()
+  const { access_token } = await tokenResponse.json()
+  const headers = { Authorization: `Bearer ${access_token}` }
+
+  const created = await request.post(`${apiBase}/api/v1/conversations/`, {
+    headers,
+    data: {
+      title: `${marker} conversation`,
+      transcript: `${marker} transcript`,
+    },
+  })
+  expect(created.ok()).toBeTruthy()
+  const { id } = await created.json()
+
+  const triaged = await request.post(
+    `${apiBase}/api/v1/conversations/${id}/triage`,
+    { headers },
+  )
+  expect(triaged.ok()).toBeTruthy()
+
+  const rated = await request.put(
+    `${apiBase}/api/v1/conversations/${id}/triage/feedback`,
+    { headers, data: { feedback: "helpful" } },
+  )
+  expect(rated.ok()).toBeTruthy()
+
+  await page.goto("/admin")
+
+  await expect(page.getByText("Triage feedback", { exact: true })).toBeVisible()
+  await expect(page.getByText("Unrated current")).toBeVisible()
+  const intentRow = page.getByRole("row").filter({ hasText: "general" })
+  await expect(intentRow).toBeVisible()
+  await expect(page.getByText(marker)).toHaveCount(0)
+})

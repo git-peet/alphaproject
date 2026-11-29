@@ -60,11 +60,14 @@ def record_triage_revision(
     conversation: Conversation,
     result: ConversationTriage,
     triaged_at: datetime | None = None,
+    provider: str | None = None,
+    model: str | None = None,
 ) -> TriageRevision:
     """Append the next revision and make it current.
 
     The previous current revision keeps its own feedback; only the current flag
-    moves. The caller commits together with the projection update.
+    moves. The caller commits together with the projection update. Provider and
+    model are optional triage-run metadata: NULL means unknown.
     """
     revision_at = triaged_at or get_datetime_utc()
     previous = current_revision(
@@ -84,6 +87,8 @@ def record_triage_revision(
         intent=result.intent,
         sentiment=result.sentiment.value,
         next_action=result.next_action,
+        provider=provider,
+        model=model,
         triaged_at=revision_at,
         feedback=None,
         feedback_at=None,
