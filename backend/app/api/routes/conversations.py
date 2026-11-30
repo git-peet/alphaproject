@@ -170,6 +170,7 @@ def read_conversations(
     archived: bool = Query(default=False),
     tags: list[str] = Query(default=[]),
     has_triage: bool | None = Query(default=None),
+    has_feedback: bool | None = Query(default=None),
 ) -> Any:
     """
     Retrieve conversations owned by the current user.
@@ -180,8 +181,11 @@ def read_conversations(
     conversations carrying every listed tag; a tag name that can never match
     yields an empty page. `has_triage` filters by stored triage history: true
     keeps conversations with at least one triage revision, false keeps those
-    without any, and omitting it applies no filter. The returned `count` is the
-    filtered total for the owner.
+    without any, and omitting it applies no filter. `has_feedback` filters by
+    rated triage history: true keeps conversations with at least one revision
+    carrying feedback, false keeps those without any, and omitting it applies no
+    filter. Both are independent, so true with the other false returns an empty
+    page. The returned `count` is the filtered total for the owner.
     """
     try:
         tag_filters = normalize_tag_names(tags)
@@ -217,6 +221,17 @@ def read_conversations(
             )
         )
         filters.append(has_revision if has_triage else ~has_revision)
+    if has_feedback is not None:
+        # Feedback belongs to the revision it rated, so a conversation counts as
+        # having feedback when any of its revisions carries a rating, including
+        # one archived on a superseded revision.
+        has_rated_revision = exists(
+            select(TriageRevision.id).where(
+                col(TriageRevision.conversation_id) == col(Conversation.id),
+                col(TriageRevision.feedback).is_not(None),
+            )
+        )
+        filters.append(has_rated_revision if has_feedback else ~has_rated_revision)
 
     count_statement = select(func.count()).select_from(Conversation).where(*filters)
     count = session.exec(count_statement).one()

@@ -128,9 +128,9 @@ If you don't want to start with the default models and want to remove them / mod
 
 ## Conversation List Filters
 
-`GET /api/v1/conversations/` lists only the caller's conversations and supports four composable filters. `search` is a bounded, case-insensitive title match. `archived` selects the lifecycle slice (false lists active conversations, true lists archived ones). `tags` keeps conversations carrying every listed tag (AND). `has_triage` filters by stored triage history: `true` keeps conversations with at least one `triage_revision` row, `false` keeps conversations without any, and omitting it applies no filter. All filters are combined in one query, so the returned `count` is always the filtered total for the owner and pagination stays consistent.
+`GET /api/v1/conversations/` lists only the caller's conversations and supports five composable filters. `search` is a bounded, case-insensitive title match. `archived` selects the lifecycle slice (false lists active conversations, true lists archived ones). `tags` keeps conversations carrying every listed tag (AND). `has_triage` filters by stored triage history: `true` keeps conversations with at least one `triage_revision` row, `false` keeps conversations without any, and omitting it applies no filter. `has_feedback` filters by rated triage history: `true` keeps conversations with at least one revision carrying feedback (including a rating archived on a superseded revision), `false` keeps conversations without any feedback (never-triaged and triaged-but-unrated alike), and omitting it applies no filter. The two presence filters are independent, so `has_feedback=true` together with `has_triage=false` legitimately returns an empty page. All filters are combined in one query, so the returned `count` is always the filtered total for the owner and pagination stays consistent.
 
-The conversations page exposes the same filters: a title search, an Active/Archived toggle, the owner's tag chips, and an `Any / Triaged / Not triaged` control. Changing any of them resets pagination to the first page.
+The conversations page exposes the same filters: a title search, an Active/Archived toggle, the owner's tag chips, an `Any / Triaged / Not triaged` control, and an `Any / Feedback / No feedback` control. Changing any of them resets pagination to the first page.
 
 ## Conversation Export
 

@@ -16,6 +16,66 @@ import useAuth from "@/hooks/useAuth"
 
 const PAGE_SIZE = 10
 
+interface EmptyStateFilters {
+  search: string
+  tags: string[]
+  hasTriage: "any" | "triaged" | "untriaged"
+  hasFeedback: "any" | "feedback" | "none"
+  archived: boolean
+}
+
+function emptyStateTitle({
+  search,
+  tags,
+  hasTriage,
+  hasFeedback,
+  archived,
+}: EmptyStateFilters): string {
+  if (search) {
+    return "No conversations match your search"
+  }
+  if (tags.length > 0) {
+    return "No conversations carry all of these tags"
+  }
+  if (hasTriage !== "any") {
+    return hasTriage === "triaged"
+      ? "No conversations have been triaged"
+      : "Every conversation here has been triaged"
+  }
+  if (hasFeedback !== "any") {
+    return hasFeedback === "feedback"
+      ? "No conversations have feedback yet"
+      : "Every conversation here has feedback"
+  }
+  return archived
+    ? "No archived conversations"
+    : "You don't have any conversations yet"
+}
+
+function emptyStateDescription({
+  search,
+  tags,
+  hasTriage,
+  hasFeedback,
+  archived,
+}: EmptyStateFilters): string {
+  if (search) {
+    return "Try a different title"
+  }
+  if (tags.length > 0) {
+    return "Clear a tag or choose a different combination"
+  }
+  if (hasTriage !== "any") {
+    return "Switch the triage filter back to Any"
+  }
+  if (hasFeedback !== "any") {
+    return "Switch the feedback filter back to Any"
+  }
+  return archived
+    ? "Archive a conversation to hide it from the active list"
+    : "Add a transcript to get started with triage"
+}
+
 export const Route = createFileRoute("/_layout/conversations")({
   component: Conversations,
   head: () => ({
@@ -33,6 +93,7 @@ function ConversationsTableContent({
   archived,
   tags,
   hasTriage,
+  hasFeedback,
   page,
   onPrevious,
   onNext,
@@ -42,6 +103,7 @@ function ConversationsTableContent({
   archived: boolean
   tags: string[]
   hasTriage: "any" | "triaged" | "untriaged"
+  hasFeedback: "any" | "feedback" | "none"
   page: number
   onPrevious: () => void
   onNext: () => void
@@ -58,13 +120,15 @@ function ConversationsTableContent({
             tags,
             has_triage:
               hasTriage === "any" ? undefined : hasTriage === "triaged",
+            has_feedback:
+              hasFeedback === "any" ? undefined : hasFeedback === "feedback",
           },
         })
       ).data,
     queryKey: [
       "conversations",
       userId,
-      { search, page, archived, tags, hasTriage },
+      { search, page, archived, tags, hasTriage, hasFeedback },
     ],
   })
 
@@ -81,28 +145,22 @@ function ConversationsTableContent({
             <MessagesSquare className="h-8 w-8 text-muted-foreground" />
           </div>
           <h3 className="text-lg font-semibold">
-            {search
-              ? "No conversations match your search"
-              : tags.length > 0
-                ? "No conversations carry all of these tags"
-                : hasTriage !== "any"
-                  ? hasTriage === "triaged"
-                    ? "No conversations have been triaged"
-                    : "Every conversation here has been triaged"
-                  : archived
-                    ? "No archived conversations"
-                    : "You don't have any conversations yet"}
+            {emptyStateTitle({
+              search,
+              tags,
+              hasTriage,
+              hasFeedback,
+              archived,
+            })}
           </h3>
           <p className="text-muted-foreground">
-            {search
-              ? "Try a different title"
-              : tags.length > 0
-                ? "Clear a tag or choose a different combination"
-                : hasTriage !== "any"
-                  ? "Switch the triage filter back to Any"
-                  : archived
-                    ? "Archive a conversation to hide it from the active list"
-                    : "Add a transcript to get started with triage"}
+            {emptyStateDescription({
+              search,
+              tags,
+              hasTriage,
+              hasFeedback,
+              archived,
+            })}
           </p>
         </div>
       ) : (
@@ -148,6 +206,7 @@ function ConversationsTable({
   archived,
   tags,
   hasTriage,
+  hasFeedback,
   page,
   onPrevious,
   onNext,
@@ -157,6 +216,7 @@ function ConversationsTable({
   archived: boolean
   tags: string[]
   hasTriage: "any" | "triaged" | "untriaged"
+  hasFeedback: "any" | "feedback" | "none"
   page: number
   onPrevious: () => void
   onNext: () => void
@@ -169,6 +229,7 @@ function ConversationsTable({
         archived={archived}
         tags={tags}
         hasTriage={hasTriage}
+        hasFeedback={hasFeedback}
         page={page}
         onPrevious={onPrevious}
         onNext={onNext}
@@ -186,6 +247,9 @@ function Conversations() {
   const [archived, setArchived] = useState(false)
   const [tags, setTags] = useState<string[]>([])
   const [hasTriage, setHasTriage] = useState<"any" | "triaged" | "untriaged">(
+    "any",
+  )
+  const [hasFeedback, setHasFeedback] = useState<"any" | "feedback" | "none">(
     "any",
   )
 
@@ -212,6 +276,11 @@ function Conversations() {
 
   const applyHasTriage = (value: "any" | "triaged" | "untriaged") => {
     setHasTriage(value)
+    setPage(0)
+  }
+
+  const applyHasFeedback = (value: "any" | "feedback" | "none") => {
+    setHasFeedback(value)
     setPage(0)
   }
 
@@ -255,33 +324,63 @@ function Conversations() {
 
       <TagFilter selected={tags} onChange={applyTags} />
 
-      <fieldset className="m-0 flex items-center gap-2 border-0 p-0">
-        <legend className="sr-only">Triage filter</legend>
-        <Button
-          variant={hasTriage === "any" ? "default" : "outline"}
-          size="sm"
-          aria-pressed={hasTriage === "any"}
-          onClick={() => applyHasTriage("any")}
-        >
-          Any
-        </Button>
-        <Button
-          variant={hasTriage === "triaged" ? "default" : "outline"}
-          size="sm"
-          aria-pressed={hasTriage === "triaged"}
-          onClick={() => applyHasTriage("triaged")}
-        >
-          Triaged
-        </Button>
-        <Button
-          variant={hasTriage === "untriaged" ? "default" : "outline"}
-          size="sm"
-          aria-pressed={hasTriage === "untriaged"}
-          onClick={() => applyHasTriage("untriaged")}
-        >
-          Not triaged
-        </Button>
-      </fieldset>
+      <div className="flex flex-wrap items-center gap-4">
+        <fieldset className="m-0 flex items-center gap-2 border-0 p-0">
+          <legend className="sr-only">Triage filter</legend>
+          <Button
+            variant={hasTriage === "any" ? "default" : "outline"}
+            size="sm"
+            aria-pressed={hasTriage === "any"}
+            onClick={() => applyHasTriage("any")}
+          >
+            Any
+          </Button>
+          <Button
+            variant={hasTriage === "triaged" ? "default" : "outline"}
+            size="sm"
+            aria-pressed={hasTriage === "triaged"}
+            onClick={() => applyHasTriage("triaged")}
+          >
+            Triaged
+          </Button>
+          <Button
+            variant={hasTriage === "untriaged" ? "default" : "outline"}
+            size="sm"
+            aria-pressed={hasTriage === "untriaged"}
+            onClick={() => applyHasTriage("untriaged")}
+          >
+            Not triaged
+          </Button>
+        </fieldset>
+
+        <fieldset className="m-0 flex items-center gap-2 border-0 p-0">
+          <legend className="sr-only">Feedback filter</legend>
+          <Button
+            variant={hasFeedback === "any" ? "default" : "outline"}
+            size="sm"
+            aria-pressed={hasFeedback === "any"}
+            onClick={() => applyHasFeedback("any")}
+          >
+            Any
+          </Button>
+          <Button
+            variant={hasFeedback === "feedback" ? "default" : "outline"}
+            size="sm"
+            aria-pressed={hasFeedback === "feedback"}
+            onClick={() => applyHasFeedback("feedback")}
+          >
+            Feedback
+          </Button>
+          <Button
+            variant={hasFeedback === "none" ? "default" : "outline"}
+            size="sm"
+            aria-pressed={hasFeedback === "none"}
+            onClick={() => applyHasFeedback("none")}
+          >
+            No feedback
+          </Button>
+        </fieldset>
+      </div>
 
       <ConversationsTable
         userId={userId}
@@ -289,6 +388,7 @@ function Conversations() {
         archived={archived}
         tags={tags}
         hasTriage={hasTriage}
+        hasFeedback={hasFeedback}
         page={page}
         onPrevious={() => setPage((current) => Math.max(current - 1, 0))}
         onNext={() => setPage((current) => current + 1)}

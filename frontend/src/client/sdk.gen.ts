@@ -396,8 +396,11 @@ export class ConversationsService {
      * conversations carrying every listed tag; a tag name that can never match
      * yields an empty page. `has_triage` filters by stored triage history: true
      * keeps conversations with at least one triage revision, false keeps those
-     * without any, and omitting it applies no filter. The returned `count` is the
-     * filtered total for the owner.
+     * without any, and omitting it applies no filter. `has_feedback` filters by
+     * rated triage history: true keeps conversations with at least one revision
+     * carrying feedback, false keeps those without any, and omitting it applies no
+     * filter. Both are independent, so true with the other false returns an empty
+     * page. The returned `count` is the filtered total for the owner.
      */
     public static readConversations<ThrowOnError extends boolean = true>(options?: Options<conversationsReadConversationsData, ThrowOnError>) {
         return (options?.client ?? client).get<conversationsReadConversationsResponses, conversationsReadConversationsErrors, ThrowOnError>({

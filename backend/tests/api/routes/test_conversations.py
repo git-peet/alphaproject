@@ -208,6 +208,7 @@ def _list(
     limit: int = 100,
     tags: list[str] | None = None,
     has_triage: bool | None = None,
+    has_feedback: bool | None = None,
 ) -> dict:
     params: dict[str, object] = {"skip": skip, "limit": limit}
     if search is not None:
@@ -218,6 +219,8 @@ def _list(
         params["tags"] = tags
     if has_triage is not None:
         params["has_triage"] = has_triage
+    if has_feedback is not None:
+        params["has_feedback"] = has_feedback
     response = client.get(
         f"{settings.API_V1_STR}/conversations/", headers=headers, params=params
     )
@@ -2807,6 +2810,206 @@ def test_has_triage_rejects_invalid_value(client: TestClient, db: Session) -> No
         f"{settings.API_V1_STR}/conversations/",
         headers=headers,
         params={"has_triage": "maybe"},
+    )
+
+    assert response.status_code == 422
+
+
+# --- has_feedback filter ---------------------------------------------------
+
+
+def _rate(
+    client: TestClient, headers: dict[str, str], conversation_id: str, value: str
+) -> None:
+    response = client.put(
+        _feedback_url(conversation_id), headers=headers, json={"feedback": value}
+    )
+    assert response.status_code == 200, response.text
+
+
+def test_has_feedback_true_returns_rated_conversations(
+    client: TestClient, db: Session
+) -> None:
+    headers = _headers_for(client, db)
+    rated = _create_conversation(client, headers, "Rated")
+    unrated = _create_conversation(client, headers, "Unrated")
+    _triage(client, headers, rated["id"])
+    _triage(client, headers, unrated["id"])
+    _rate(client, headers, rated["id"], "helpful")
+
+    filtered = _list(client, headers, has_feedback=True)
+
+    assert filtered["count"] == 1
+    assert [item["title"] for item in filtered["data"]] == ["Rated"]
+
+
+def test_has_feedback_false_returns_unrated_and_untriaged(
+    client: TestClient, db: Session
+) -> None:
+    headers = _headers_for(client, db)
+    rated = _create_conversation(client, headers, "Rated")
+    triaged_unrated = _create_conversation(client, headers, "Triaged unrated")
+    _create_conversation(client, headers, "Never triaged")
+    _triage(client, headers, rated["id"])
+    _triage(client, headers, triaged_unrated["id"])
+    _rate(client, headers, rated["id"], "not_helpful")
+
+    filtered = _list(client, headers, has_feedback=False)
+
+    assert filtered["count"] == 2
+    assert {item["title"] for item in filtered["data"]} == {
+        "Triaged unrated",
+        "Never triaged",
+    }
+
+
+def test_has_feedback_omitted_returns_all(
+    client: TestClient, db: Session
+) -> None:
+    headers = _headers_for(client, db)
+    rated = _create_conversation(client, headers, "Rated")
+    _create_conversation(client, headers, "Unrated")
+    _triage(client, headers, rated["id"])
+    _rate(client, headers, rated["id"], "helpful")
+
+    everything = _list(client, headers)
+
+    assert everything["count"] == 2
+    assert {item["title"] for item in everything["data"]} == {"Rated", "Unrated"}
+
+
+def test_has_feedback_composes_with_has_triage(
+    client: TestClient, db: Session
+) -> None:
+    headers = _headers_for(client, db)
+    rated = _create_conversation(client, headers, "Rated")
+    triaged_unrated = _create_conversation(client, headers, "Triaged unrated")
+    _triage(client, headers, rated["id"])
+    _triage(client, headers, triaged_unrated["id"])
+    _rate(client, headers, rated["id"], "helpful")
+
+    # Feedback implies a revision, so this combination can never match.
+    impossible = _list(client, headers, has_feedback=True, has_triage=False)
+    assert impossible == {"data": [], "count": 0}
+
+    unrated_triaged = _list(client, headers, has_feedback=False, has_triage=True)
+    assert unrated_triaged["count"] == 1
+    assert unrated_triaged["data"][0]["title"] == "Triaged unrated"
+
+
+def test_has_feedback_composes_with_search_archived_and_tags(
+    client: TestClient, db: Session
+) -> None:
+    headers = _headers_for(client, db)
+    matching = _create_conversation(client, headers, "Invoice rated")
+    wrong_title = _create_conversation(client, headers, "Shipping rated")
+    _tag_conversation(client, headers, matching["id"], ["work"])
+    _tag_conversation(client, headers, wrong_title["id"], ["work"])
+    _triage(client, headers, matching["id"])
+    _triage(client, headers, wrong_title["id"])
+    _rate(client, headers, matching["id"], "helpful")
+    _rate(client, headers, wrong_title["id"], "helpful")
+
+    combined = _list(
+        client, headers, has_feedback=True, search="invoice", tags=["work"]
+    )
+    assert combined["count"] == 1
+    assert combined["data"][0]["title"] == "Invoice rated"
+
+    assert (
+        client.post(
+            f"{settings.API_V1_STR}/conversations/{matching['id']}/archive",
+            headers=headers,
+        ).status_code
+        == 200
+    )
+
+    active = _list(client, headers, has_feedback=True, tags=["work"])
+    assert [item["title"] for item in active["data"]] == ["Shipping rated"]
+
+    archived = _list(client, headers, has_feedback=True, archived=True, tags=["work"])
+    assert [item["title"] for item in archived["data"]] == ["Invoice rated"]
+
+
+def test_has_feedback_is_scoped_to_the_owner(
+    client: TestClient, db: Session
+) -> None:
+    owner_headers = _headers_for(client, db)
+    other_headers = _headers_for(client, db)
+    mine = _create_conversation(client, owner_headers, "Mine rated")
+    theirs = _create_conversation(client, other_headers, "Theirs rated")
+    _triage(client, owner_headers, mine["id"])
+    _triage(client, other_headers, theirs["id"])
+    _rate(client, owner_headers, mine["id"], "helpful")
+    _rate(client, other_headers, theirs["id"], "helpful")
+
+    filtered = _list(client, owner_headers, has_feedback=True)
+
+    assert filtered["count"] == 1
+    assert filtered["data"][0]["title"] == "Mine rated"
+    assert theirs["id"] not in {item["id"] for item in filtered["data"]}
+
+
+def test_has_feedback_keeps_filtered_pagination_count(
+    client: TestClient, db: Session
+) -> None:
+    headers = _headers_for(client, db)
+    for index in range(3):
+        conversation = _create_conversation(client, headers, f"Rated {index}")
+        _triage(client, headers, conversation["id"])
+        _rate(client, headers, conversation["id"], "helpful")
+    _create_conversation(client, headers, "Unrated")
+
+    page = _list(client, headers, has_feedback=True, skip=0, limit=2)
+
+    assert page["count"] == 3
+    assert len(page["data"]) == 2
+
+
+def test_has_feedback_counts_archived_revision_ratings(
+    client: TestClient, db: Session
+) -> None:
+    headers = _headers_for(client, db)
+    conversation = _create_conversation(client, headers, "Rated then retriaged")
+    _triage(client, headers, conversation["id"])
+    _rate(client, headers, conversation["id"], "helpful")
+    # Re-triage archives the rating on the superseded revision and leaves the
+    # new current revision unrated; the conversation still has feedback.
+    _triage(client, headers, conversation["id"])
+
+    filtered = _list(client, headers, has_feedback=True)
+
+    assert filtered["count"] == 1
+    assert filtered["data"][0]["title"] == "Rated then retriaged"
+
+
+def test_has_feedback_follows_cleared_feedback(
+    client: TestClient, db: Session
+) -> None:
+    headers = _headers_for(client, db)
+    conversation = _create_conversation(client, headers, "Cleared rating")
+    _triage(client, headers, conversation["id"])
+    _rate(client, headers, conversation["id"], "helpful")
+    assert _list(client, headers, has_feedback=True)["count"] == 1
+
+    cleared = client.delete(
+        _feedback_url(conversation["id"]), headers=headers
+    )
+    assert cleared.status_code == 200
+
+    assert _list(client, headers, has_feedback=True)["count"] == 0
+    assert _list(client, headers, has_feedback=False)["count"] == 1
+
+
+def test_has_feedback_rejects_invalid_value(
+    client: TestClient, db: Session
+) -> None:
+    headers = _headers_for(client, db)
+
+    response = client.get(
+        f"{settings.API_V1_STR}/conversations/",
+        headers=headers,
+        params={"has_feedback": "maybe"},
     )
 
     assert response.status_code == 422

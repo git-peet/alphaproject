@@ -992,7 +992,10 @@ test.describe("Conversation triage filter", () => {
     await expect(page.getByText(titles.untriaged)).toBeVisible()
     await expect(page.getByText(titles.triaged)).toHaveCount(0)
 
-    await page.getByRole("button", { name: "Any", exact: true }).click()
+    await page
+      .getByRole("group", { name: "Triage filter" })
+      .getByRole("button", { name: "Any", exact: true })
+      .click()
     await expect(page.getByText(titles.triaged)).toBeVisible()
     await expect(page.getByText(titles.untriaged)).toBeVisible()
 
@@ -1013,5 +1016,151 @@ test.describe("Conversation triage filter", () => {
     await page.getByRole("button", { name: "Active", exact: true }).click()
     await expect(page.getByText(titles.triaged)).toHaveCount(0)
     await expect(page.getByText(titles.untriaged)).toHaveCount(0)
+  })
+})
+
+test.describe("Conversation feedback filter", () => {
+  test.use({ storageState: { cookies: [], origins: [] } })
+
+  const apiBase = () => process.env.VITE_API_URL ?? ""
+
+  const seedFeedbackConversations = async (
+    request: import("@playwright/test").APIRequestContext,
+    email: string,
+    password: string,
+    titles: { rated: string; triagedUnrated: string; untriaged: string },
+  ): Promise<{ ratedId: string; token: string }> => {
+    const tokenResponse = await request.post(
+      `${apiBase()}/api/v1/login/access-token`,
+      { form: { username: email, password } },
+    )
+    expect(tokenResponse.ok()).toBeTruthy()
+    const { access_token } = await tokenResponse.json()
+    const headers = { Authorization: `Bearer ${access_token}` }
+
+    const create = async (title: string) => {
+      const response = await request.post(
+        `${apiBase()}/api/v1/conversations/`,
+        {
+          headers,
+          data: { title, transcript: "Feedback filter transcript" },
+        },
+      )
+      expect(response.ok()).toBeTruthy()
+      return (await response.json()).id as string
+    }
+
+    const ratedId = await create(titles.rated)
+    const triagedUnratedId = await create(titles.triagedUnrated)
+    await create(titles.untriaged)
+
+    for (const id of [ratedId, triagedUnratedId]) {
+      const triaged = await request.post(
+        `${apiBase()}/api/v1/conversations/${id}/triage`,
+        { headers },
+      )
+      expect(triaged.ok()).toBeTruthy()
+    }
+
+    const rated = await request.put(
+      `${apiBase()}/api/v1/conversations/${ratedId}/triage/feedback`,
+      { headers, data: { feedback: "helpful" } },
+    )
+    expect(rated.ok()).toBeTruthy()
+
+    return { ratedId, token: access_token as string }
+  }
+
+  test("Filters by feedback presence and composes with the triage filter", async ({
+    page,
+    request,
+  }) => {
+    const email = randomEmail()
+    const password = randomPassword()
+    const titles = {
+      rated: randomConversationTitle(),
+      triagedUnrated: randomConversationTitle(),
+      untriaged: randomConversationTitle(),
+    }
+    await createUser({ email, password })
+    const { ratedId, token } = await seedFeedbackConversations(
+      request,
+      email,
+      password,
+      titles,
+    )
+    await logInUser(page, email, password)
+    await page.goto("/conversations")
+
+    const feedbackFilter = page.getByRole("group", { name: "Feedback filter" })
+    const triageFilter = page.getByRole("group", { name: "Triage filter" })
+
+    for (const title of Object.values(titles)) {
+      await expect(page.getByText(title)).toBeVisible()
+    }
+
+    await feedbackFilter
+      .getByRole("button", { name: "Feedback", exact: true })
+      .click()
+    await expect(page.getByText(titles.rated)).toBeVisible()
+    await expect(page.getByText(titles.triagedUnrated)).toHaveCount(0)
+    await expect(page.getByText(titles.untriaged)).toHaveCount(0)
+
+    await feedbackFilter
+      .getByRole("button", { name: "No feedback", exact: true })
+      .click()
+    await expect(page.getByText(titles.rated)).toHaveCount(0)
+    await expect(page.getByText(titles.triagedUnrated)).toBeVisible()
+    await expect(page.getByText(titles.untriaged)).toBeVisible()
+
+    await feedbackFilter
+      .getByRole("button", { name: "Any", exact: true })
+      .click()
+    for (const title of Object.values(titles)) {
+      await expect(page.getByText(title)).toBeVisible()
+    }
+
+    // Compose with the triage filter: feedback implies a revision, so the
+    // rated conversation survives and the untriaged one drops out.
+    await feedbackFilter
+      .getByRole("button", { name: "Feedback", exact: true })
+      .click()
+    await triageFilter
+      .getByRole("button", { name: "Triaged", exact: true })
+      .click()
+    await expect(page.getByText(titles.rated)).toBeVisible()
+    await expect(page.getByText(titles.triagedUnrated)).toHaveCount(0)
+    await expect(page.getByText(titles.untriaged)).toHaveCount(0)
+
+    await feedbackFilter
+      .getByRole("button", { name: "No feedback", exact: true })
+      .click()
+    await expect(page.getByText(titles.rated)).toHaveCount(0)
+    await expect(page.getByText(titles.triagedUnrated)).toBeVisible()
+    await expect(page.getByText(titles.untriaged)).toHaveCount(0)
+
+    // Clearing the rating moves the conversation back to "No feedback".
+    // Reload first so the list refetches instead of reusing the cached slice
+    // from before the rating was cleared.
+    const cleared = await request.delete(
+      `${apiBase()}/api/v1/conversations/${ratedId}/triage/feedback`,
+      { headers: { Authorization: `Bearer ${token}` } },
+    )
+    expect(cleared.ok()).toBeTruthy()
+    await page.reload()
+
+    await feedbackFilter
+      .getByRole("button", { name: "Feedback", exact: true })
+      .click()
+    for (const title of Object.values(titles)) {
+      await expect(page.getByText(title)).toHaveCount(0)
+    }
+
+    await feedbackFilter
+      .getByRole("button", { name: "No feedback", exact: true })
+      .click()
+    for (const title of Object.values(titles)) {
+      await expect(page.getByText(title)).toBeVisible()
+    }
   })
 })
