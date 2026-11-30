@@ -4,6 +4,7 @@ import uuid
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Query, Request, Response
+from sqlalchemy import exists
 from sqlalchemy.orm import selectinload
 from sqlmodel import col, func, select
 
@@ -49,6 +50,7 @@ from app.models import (
     Tag,
     TagPublic,
     TriageFeedbackUpdate,
+    TriageRevision,
     TriageRevisionPublic,
     TriageUsage,
     get_datetime_utc,
@@ -167,6 +169,7 @@ def read_conversations(
     ),
     archived: bool = Query(default=False),
     tags: list[str] = Query(default=[]),
+    has_triage: bool | None = Query(default=None),
 ) -> Any:
     """
     Retrieve conversations owned by the current user.
@@ -175,8 +178,10 @@ def read_conversations(
     `archived` selects the lifecycle slice: false (default) lists only active
     conversations, true lists only archived ones. `tags` narrows the page to
     conversations carrying every listed tag; a tag name that can never match
-    yields an empty page. The returned `count` is the filtered total for the
-    owner.
+    yields an empty page. `has_triage` filters by stored triage history: true
+    keeps conversations with at least one triage revision, false keeps those
+    without any, and omitting it applies no filter. The returned `count` is the
+    filtered total for the owner.
     """
     try:
         tag_filters = normalize_tag_names(tags)
@@ -203,6 +208,15 @@ def read_conversations(
                 )
             )
         )
+    if has_triage is not None:
+        # Revision-based on purpose: triage history is the source of truth for
+        # whether a conversation has been triaged.
+        has_revision = exists(
+            select(TriageRevision.id).where(
+                col(TriageRevision.conversation_id) == col(Conversation.id)
+            )
+        )
+        filters.append(has_revision if has_triage else ~has_revision)
 
     count_statement = select(func.count()).select_from(Conversation).where(*filters)
     count = session.exec(count_statement).one()

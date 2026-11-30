@@ -126,6 +126,12 @@ $ alembic upgrade head
 
 If you don't want to start with the default models and want to remove them / modify them, from the beginning, without having any previous revision, you can remove the revision files (`.py` Python files) under `./backend/app/alembic/versions/`. And then create a first migration as described above.
 
+## Conversation List Filters
+
+`GET /api/v1/conversations/` lists only the caller's conversations and supports four composable filters. `search` is a bounded, case-insensitive title match. `archived` selects the lifecycle slice (false lists active conversations, true lists archived ones). `tags` keeps conversations carrying every listed tag (AND). `has_triage` filters by stored triage history: `true` keeps conversations with at least one `triage_revision` row, `false` keeps conversations without any, and omitting it applies no filter. All filters are combined in one query, so the returned `count` is always the filtered total for the owner and pagination stays consistent.
+
+The conversations page exposes the same filters: a title search, an Active/Archived toggle, the owner's tag chips, and an `Any / Triaged / Not triaged` control. Changing any of them resets pagination to the first page.
+
 ## Conversation Export
 
 `GET /api/v1/conversations/{id}/export` returns one conversation owned by the caller as a downloadable JSON document (`Content-Disposition: attachment; filename="conversation-<id>.json"`). The document is versioned (`"format": "conversation-export"`, `"version": 1`) and contains only the conversation `id`, `title`, `transcript`, `created_at`, `updated_at`, and the current triage result (`summary`, `intent`, `sentiment`, `next_action`, `triage_at`) or `null`. The owner id is deliberately omitted. Cross-user access follows the normal conversation rules (403 for a non-owner, including superusers, and 404 for an unknown id), and a document whose encoded body exceeds 64 KiB is refused with 413 rather than truncated.

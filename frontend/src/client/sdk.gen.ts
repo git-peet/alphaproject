@@ -394,8 +394,10 @@ export class ConversationsService {
      * `archived` selects the lifecycle slice: false (default) lists only active
      * conversations, true lists only archived ones. `tags` narrows the page to
      * conversations carrying every listed tag; a tag name that can never match
-     * yields an empty page. The returned `count` is the filtered total for the
-     * owner.
+     * yields an empty page. `has_triage` filters by stored triage history: true
+     * keeps conversations with at least one triage revision, false keeps those
+     * without any, and omitting it applies no filter. The returned `count` is the
+     * filtered total for the owner.
      */
     public static readConversations<ThrowOnError extends boolean = true>(options?: Options<conversationsReadConversationsData, ThrowOnError>) {
         return (options?.client ?? client).get<conversationsReadConversationsResponses, conversationsReadConversationsErrors, ThrowOnError>({

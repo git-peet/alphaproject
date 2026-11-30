@@ -919,3 +919,99 @@ test.describe("Triage result history", () => {
     )
   })
 })
+
+test.describe("Conversation triage filter", () => {
+  test.use({ storageState: { cookies: [], origins: [] } })
+
+  const apiBase = () => process.env.VITE_API_URL ?? ""
+
+  const seedConversations = async (
+    request: import("@playwright/test").APIRequestContext,
+    email: string,
+    password: string,
+    titles: { triaged: string; untriaged: string },
+  ): Promise<{ triagedId: string; token: string }> => {
+    const tokenResponse = await request.post(
+      `${apiBase()}/api/v1/login/access-token`,
+      { form: { username: email, password } },
+    )
+    expect(tokenResponse.ok()).toBeTruthy()
+    const { access_token } = await tokenResponse.json()
+    const headers = { Authorization: `Bearer ${access_token}` }
+
+    const triaged = await request.post(`${apiBase()}/api/v1/conversations/`, {
+      headers,
+      data: { title: titles.triaged, transcript: "Triaged transcript" },
+    })
+    expect(triaged.ok()).toBeTruthy()
+    const triagedId = (await triaged.json()).id as string
+
+    const untriaged = await request.post(`${apiBase()}/api/v1/conversations/`, {
+      headers,
+      data: { title: titles.untriaged, transcript: "Untriaged transcript" },
+    })
+    expect(untriaged.ok()).toBeTruthy()
+
+    const ran = await request.post(
+      `${apiBase()}/api/v1/conversations/${triagedId}/triage`,
+      { headers },
+    )
+    expect(ran.ok()).toBeTruthy()
+
+    return { triagedId, token: access_token as string }
+  }
+
+  test("Filters by triage presence and composes with the lifecycle toggle", async ({
+    page,
+    request,
+  }) => {
+    const email = randomEmail()
+    const password = randomPassword()
+    const titles = {
+      triaged: randomConversationTitle(),
+      untriaged: randomConversationTitle(),
+    }
+    await createUser({ email, password })
+    const { triagedId, token } = await seedConversations(
+      request,
+      email,
+      password,
+      titles,
+    )
+    await logInUser(page, email, password)
+    await page.goto("/conversations")
+
+    await expect(page.getByText(titles.triaged)).toBeVisible()
+    await expect(page.getByText(titles.untriaged)).toBeVisible()
+
+    await page.getByRole("button", { name: "Triaged", exact: true }).click()
+    await expect(page.getByText(titles.triaged)).toBeVisible()
+    await expect(page.getByText(titles.untriaged)).toHaveCount(0)
+
+    await page.getByRole("button", { name: "Not triaged", exact: true }).click()
+    await expect(page.getByText(titles.untriaged)).toBeVisible()
+    await expect(page.getByText(titles.triaged)).toHaveCount(0)
+
+    await page.getByRole("button", { name: "Any", exact: true }).click()
+    await expect(page.getByText(titles.triaged)).toBeVisible()
+    await expect(page.getByText(titles.untriaged)).toBeVisible()
+
+    // Compose the triage filter with the archived slice.
+    await page.getByRole("button", { name: "Triaged", exact: true }).click()
+    const archived = await request.post(
+      `${apiBase()}/api/v1/conversations/${triagedId}/archive`,
+      { headers: { Authorization: `Bearer ${token}` } },
+    )
+    expect(archived.ok()).toBeTruthy()
+
+    // Switch the lifecycle slice (a new query key) so the archived conversation
+    // is fetched, then come back to the active slice where it must be gone.
+    await page.getByRole("button", { name: "Archived", exact: true }).click()
+    await expect(page.getByText(titles.triaged)).toBeVisible()
+    await expect(page.getByText(titles.untriaged)).toHaveCount(0)
+
+    await page.getByRole("button", { name: "Active", exact: true }).click()
+    await expect(page.getByText(titles.triaged)).toHaveCount(0)
+    await expect(page.getByText(titles.untriaged)).toHaveCount(0)
+  })
+})

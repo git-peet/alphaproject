@@ -207,6 +207,7 @@ def _list(
     skip: int = 0,
     limit: int = 100,
     tags: list[str] | None = None,
+    has_triage: bool | None = None,
 ) -> dict:
     params: dict[str, object] = {"skip": skip, "limit": limit}
     if search is not None:
@@ -215,6 +216,8 @@ def _list(
         params["archived"] = archived
     if tags is not None:
         params["tags"] = tags
+    if has_triage is not None:
+        params["has_triage"] = has_triage
     response = client.get(
         f"{settings.API_V1_STR}/conversations/", headers=headers, params=params
     )
@@ -2656,3 +2659,154 @@ def test_export_still_reports_the_current_triage_result(
     assert document["version"] == 1
     assert document["triage"]["summary"] == "Fake triage summary"
     assert "history" not in document
+
+
+# --- has_triage filter -----------------------------------------------------
+
+
+def _triage(client: TestClient, headers: dict[str, str], conversation_id: str) -> None:
+    response = client.post(
+        f"{settings.API_V1_STR}/conversations/{conversation_id}/triage",
+        headers=headers,
+    )
+    assert response.status_code == 200, response.text
+
+
+def test_has_triage_true_returns_triaged_conversations(
+    client: TestClient, db: Session
+) -> None:
+    headers = _headers_for(client, db)
+    triaged = _create_conversation(client, headers, "Triaged")
+    _create_conversation(client, headers, "Untriaged")
+    _triage(client, headers, triaged["id"])
+
+    filtered = _list(client, headers, has_triage=True)
+
+    assert filtered["count"] == 1
+    assert [item["title"] for item in filtered["data"]] == ["Triaged"]
+
+
+def test_has_triage_false_returns_untriaged_conversations(
+    client: TestClient, db: Session
+) -> None:
+    headers = _headers_for(client, db)
+    triaged = _create_conversation(client, headers, "Triaged")
+    _create_conversation(client, headers, "Untriaged")
+    _triage(client, headers, triaged["id"])
+
+    filtered = _list(client, headers, has_triage=False)
+
+    assert filtered["count"] == 1
+    assert [item["title"] for item in filtered["data"]] == ["Untriaged"]
+
+
+def test_has_triage_omitted_returns_all(
+    client: TestClient, db: Session
+) -> None:
+    headers = _headers_for(client, db)
+    triaged = _create_conversation(client, headers, "Triaged")
+    _create_conversation(client, headers, "Untriaged")
+    _triage(client, headers, triaged["id"])
+
+    everything = _list(client, headers)
+
+    assert everything["count"] == 2
+    assert {item["title"] for item in everything["data"]} == {
+        "Triaged",
+        "Untriaged",
+    }
+
+
+def test_has_triage_composes_with_search_archived_and_tags(
+    client: TestClient, db: Session
+) -> None:
+    headers = _headers_for(client, db)
+    matching = _create_conversation(client, headers, "Invoice triaged")
+    wrong_title = _create_conversation(client, headers, "Shipping triaged")
+    untriaged = _create_conversation(client, headers, "Invoice untriaged")
+    _tag_conversation(client, headers, matching["id"], ["work"])
+    _tag_conversation(client, headers, wrong_title["id"], ["work"])
+    _triage(client, headers, matching["id"])
+    _triage(client, headers, wrong_title["id"])
+
+    combined = _list(
+        client, headers, has_triage=True, search="invoice", tags=["work"]
+    )
+    assert combined["count"] == 1
+    assert combined["data"][0]["title"] == "Invoice triaged"
+
+    assert (
+        client.post(
+            f"{settings.API_V1_STR}/conversations/{matching['id']}/archive",
+            headers=headers,
+        ).status_code
+        == 200
+    )
+
+    active = _list(client, headers, has_triage=True, tags=["work"])
+    assert [item["title"] for item in active["data"]] == ["Shipping triaged"]
+
+    archived = _list(client, headers, has_triage=True, archived=True, tags=["work"])
+    assert [item["title"] for item in archived["data"]] == ["Invoice triaged"]
+
+    untriaged_tagged = _list(client, headers, has_triage=False, tags=["work"])
+    assert untriaged_tagged["count"] == 0
+    assert untriaged["id"] not in {item["id"] for item in combined["data"]}
+
+
+def test_has_triage_is_scoped_to_the_owner(
+    client: TestClient, db: Session
+) -> None:
+    owner_headers = _headers_for(client, db)
+    other_headers = _headers_for(client, db)
+    mine = _create_conversation(client, owner_headers, "Mine triaged")
+    theirs = _create_conversation(client, other_headers, "Theirs triaged")
+    _triage(client, owner_headers, mine["id"])
+    _triage(client, other_headers, theirs["id"])
+
+    filtered = _list(client, owner_headers, has_triage=True)
+
+    assert filtered["count"] == 1
+    assert filtered["data"][0]["title"] == "Mine triaged"
+    assert theirs["id"] not in {item["id"] for item in filtered["data"]}
+
+
+def test_has_triage_keeps_filtered_pagination_count(
+    client: TestClient, db: Session
+) -> None:
+    headers = _headers_for(client, db)
+    for index in range(3):
+        conversation = _create_conversation(client, headers, f"Triaged {index}")
+        _triage(client, headers, conversation["id"])
+    _create_conversation(client, headers, "Untriaged")
+
+    page = _list(client, headers, has_triage=True, skip=0, limit=2)
+
+    assert page["count"] == 3
+    assert len(page["data"]) == 2
+
+
+def test_has_triage_counts_superseded_revisions_as_triaged(
+    client: TestClient, db: Session
+) -> None:
+    headers = _headers_for(client, db)
+    conversation = _create_conversation(client, headers, "Retriaged")
+    _triage(client, headers, conversation["id"])
+    _triage(client, headers, conversation["id"])
+
+    filtered = _list(client, headers, has_triage=True)
+
+    assert filtered["count"] == 1
+    assert filtered["data"][0]["title"] == "Retriaged"
+
+
+def test_has_triage_rejects_invalid_value(client: TestClient, db: Session) -> None:
+    headers = _headers_for(client, db)
+
+    response = client.get(
+        f"{settings.API_V1_STR}/conversations/",
+        headers=headers,
+        params={"has_triage": "maybe"},
+    )
+
+    assert response.status_code == 422

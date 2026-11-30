@@ -1604,6 +1604,10 @@ export type conversationsReadConversationsData = {
          * Tags
          */
         tags?: Array<string>;
+        /**
+         * Has Triage
+         */
+        has_triage?: boolean | null;
     };
     url: '/api/v1/conversations/';
 };
